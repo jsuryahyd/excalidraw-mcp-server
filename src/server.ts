@@ -6,6 +6,7 @@
 import express from 'express';
 import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
+import path from 'path';
 import { DiagramStore } from './store/DiagramStore';
 import { AnyExcalidrawElement } from './types/excalidraw';
 import { BroadcastManager } from './broadcast/BroadcastManager';
@@ -26,6 +27,18 @@ export function createApp(store: DiagramStore): express.Application {
 
   // Middleware
   app.use(express.json());
+  
+  // Enable CORS for frontend
+  app.use((_req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Content-Type');
+    next();
+  });
+
+  // Serve static files from frontend build (if available)
+  const frontendPath = path.join(__dirname, '../../frontend/dist');
+  app.use(express.static(frontendPath));
 
   // Health check endpoint (FR-052)
   app.get('/health', (_req, res) => {
