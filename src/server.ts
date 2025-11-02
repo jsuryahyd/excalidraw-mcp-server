@@ -8,6 +8,7 @@ import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { DiagramStore } from './store/DiagramStore';
 import { AnyExcalidrawElement } from './types/excalidraw';
+import { BroadcastManager } from './broadcast/BroadcastManager';
 
 /**
  * WebSocket message types
@@ -103,8 +104,16 @@ export function createApp(store: DiagramStore): express.Application {
 export function setupWebSocketServer(
   server: ReturnType<typeof createServer>,
   store: DiagramStore
-): WebSocketServer {
+): { wss: WebSocketServer; broadcastManager: BroadcastManager } {
   const wss = new WebSocketServer({ server });
+
+  // Create broadcast manager with failure callback (FR-026)
+  const broadcastManager = new BroadcastManager(wss, (operation) => {
+    console.error(
+      `[AI Agent Notification] Broadcast operation failed after all retries:`,
+      JSON.stringify(operation, null, 2)
+    );
+  });
 
   // Track connected clients
   const clients = new Set<WebSocket>();
@@ -172,64 +181,8 @@ export function setupWebSocketServer(
 
   wss.on('close', () => {
     clearInterval(heartbeatInterval);
+    broadcastManager.clearQueue();
   });
 
-  return wss;
-}
-
-/**
- * Broadcast element creation to all connected clients (FR-020)
- */
-export function broadcastElementCreated(
-  wss: WebSocketServer,
-  element: AnyExcalidrawElement
-): void {
-  const message = JSON.stringify({
-    type: 'element_created',
-    data: { element },
-    timestamp: new Date().toISOString(),
-  });
-
-  wss.clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(message);
-    }
-  });
-}
-
-/**
- * Broadcast element update to all connected clients (FR-021)
- */
-export function broadcastElementUpdated(
-  wss: WebSocketServer,
-  element: AnyExcalidrawElement
-): void {
-  const message = JSON.stringify({
-    type: 'element_updated',
-    data: { element },
-    timestamp: new Date().toISOString(),
-  });
-
-  wss.clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(message);
-    }
-  });
-}
-
-/**
- * Broadcast element deletion to all connected clients (FR-022)
- */
-export function broadcastElementDeleted(wss: WebSocketServer, elementId: string): void {
-  const message = JSON.stringify({
-    type: 'element_deleted',
-    data: { elementId },
-    timestamp: new Date().toISOString(),
-  });
-
-  wss.clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(message);
-    }
-  });
+  return { wss, broadcastManager };
 }

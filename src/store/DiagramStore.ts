@@ -3,6 +3,7 @@
  */
 
 import { AnyExcalidrawElement, BoundingBox } from '../types/excalidraw';
+import { BroadcastManager } from '../broadcast/BroadcastManager';
 
 /**
  * Store for managing diagram elements in memory
@@ -11,6 +12,7 @@ import { AnyExcalidrawElement, BoundingBox } from '../types/excalidraw';
 export class DiagramStore {
   private elements: Map<string, AnyExcalidrawElement>;
   private boundingBoxes: Map<string, BoundingBox>;
+  private broadcastManager?: BroadcastManager;
 
   constructor() {
     this.elements = new Map();
@@ -18,17 +20,30 @@ export class DiagramStore {
   }
 
   /**
+   * Set the broadcast manager for real-time updates
+   * @param manager - The broadcast manager instance
+   */
+  setBroadcastManager(manager: BroadcastManager): void {
+    this.broadcastManager = manager;
+  }
+
+  /**
    * Add a new element to the store
    * @param element - The element to add
    * @throws Error if element with same ID already exists
    */
-  addElement(element: AnyExcalidrawElement): void {
+  async addElement(element: AnyExcalidrawElement): Promise<void> {
     if (this.elements.has(element.id)) {
       throw new Error(`Element with id ${element.id} already exists`);
     }
 
     this.elements.set(element.id, element);
     this.updateBoundingBox(element);
+
+    // Broadcast element creation (FR-020)
+    if (this.broadcastManager) {
+      await this.broadcastManager.broadcastElementCreated(element);
+    }
   }
 
   /**
@@ -75,11 +90,11 @@ export class DiagramStore {
    * @param expectedVersion - Expected version for optimistic locking
    * @throws Error if element not found or version mismatch (FR-007, FR-008)
    */
-  updateElement(
+  async updateElement(
     id: string,
     updates: Partial<AnyExcalidrawElement>,
     expectedVersion: number
-  ): AnyExcalidrawElement {
+  ): Promise<AnyExcalidrawElement> {
     const element = this.elements.get(id);
 
     if (!element) {
@@ -104,6 +119,11 @@ export class DiagramStore {
     this.elements.set(id, updatedElement);
     this.updateBoundingBox(updatedElement);
 
+    // Broadcast element update (FR-021)
+    if (this.broadcastManager) {
+      await this.broadcastManager.broadcastElementUpdated(updatedElement);
+    }
+
     return updatedElement;
   }
 
@@ -113,7 +133,7 @@ export class DiagramStore {
    * @param expectedVersion - Expected version for optimistic locking
    * @throws Error if element not found or version mismatch
    */
-  deleteElement(id: string, expectedVersion: number): void {
+  async deleteElement(id: string, expectedVersion: number): Promise<void> {
     const element = this.elements.get(id);
 
     if (!element) {
@@ -129,6 +149,11 @@ export class DiagramStore {
 
     this.elements.delete(id);
     this.boundingBoxes.delete(id);
+
+    // Broadcast element deletion (FR-022)
+    if (this.broadcastManager) {
+      await this.broadcastManager.broadcastElementDeleted(id);
+    }
   }
 
   /**

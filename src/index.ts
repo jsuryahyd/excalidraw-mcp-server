@@ -36,7 +36,10 @@ async function main(): Promise<void> {
     const httpServer = createServer(app);
 
     // Setup WebSocket server
-    setupWebSocketServer(httpServer, store);
+    const { wss, broadcastManager } = setupWebSocketServer(httpServer, store);
+
+    // Set broadcast manager on store for real-time updates
+    store.setBroadcastManager(broadcastManager);
 
     // Start listening
     httpServer.listen(PORT, HOST, () => {

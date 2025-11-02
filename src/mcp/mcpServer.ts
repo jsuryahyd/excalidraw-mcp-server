@@ -122,7 +122,7 @@ export async function createMCPServer(store: DiagramStore): Promise<Server> {
             validatedInput,
             'rectangle'
           );
-          store.addElement(element);
+          await store.addElement(element);
 
           return {
             content: [
@@ -141,7 +141,7 @@ export async function createMCPServer(store: DiagramStore): Promise<Server> {
         case 'createText': {
           const validatedInput = textElementSchema.parse(args);
           const element = createElementFromInput<TextElement>(validatedInput, 'text');
-          store.addElement(element);
+          await store.addElement(element);
 
           return {
             content: [
