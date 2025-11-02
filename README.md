@@ -4,7 +4,19 @@ A robust Model Context Protocol (MCP) server that enables AI agents to create hi
 
 ## Features
 
-### Phase 1 (Current) ✅
+### Phase 2 (Current) ✅
+- ✅ Enhanced WebSocket broadcasting with <100ms latency
+- ✅ Operation queue with retry logic and exponential backoff
+- ✅ Full Excalidraw frontend canvas with React
+- ✅ WebSocket client with auto-reconnect
+- ✅ Connection status indicators
+- ✅ Manual export/import/clear functionality
+- ✅ Conflict detection and notifications
+- ✅ Integration tests for broadcasting
+
+**📖 See [PHASE2_IMPLEMENTATION.md](./PHASE2_IMPLEMENTATION.md) for detailed Phase 2 documentation.**
+
+### Phase 1 ✅
 - ✅ Core HTTP & WebSocket server
 - ✅ MCP SDK integration with stdio transport
 - ✅ Basic element creation tools (rectangle, text, ellipse, diamond, arrow, line)
@@ -21,34 +33,62 @@ A robust Model Context Protocol (MCP) server that enables AI agents to create hi
 - npm >= 9.0.0
 
 ### Install Dependencies
+
 ```bash
+# Install backend dependencies
 npm install
+
+# Install frontend dependencies
+cd frontend
+npm install
+cd ..
 ```
 
 ### Build
+
 ```bash
+# Build backend
 npm run build
+
+# Build frontend
+cd frontend
+npm run build
+cd ..
 ```
 
 ## Usage
 
-### Running in HTTP/WebSocket Mode
-Start the server for web-based access:
+### Full Stack Development
 
-```bash
-npm start
-```
-
-Or in development mode with auto-reload:
-
+1. **Start Backend Server** (Terminal 1):
 ```bash
 npm run dev
+# Server runs on http://localhost:3000
+# WebSocket on ws://localhost:3000
 ```
 
-The server will start on `http://localhost:3000` by default.
+2. **Start Frontend Dev Server** (Terminal 2):
+```bash
+cd frontend
+npm run dev
+# Frontend runs on http://localhost:5173
+```
+
+3. **Open Browser**: Navigate to `http://localhost:5173`
+
+### Production Deployment
+
+```bash
+# Build both backend and frontend
+npm run build
+cd frontend && npm run build && cd ..
+
+# Start production server
+npm start
+# Serves both API and frontend on http://localhost:3000
+```
 
 ### Running in MCP Mode
-⚠️ **Note**: MCP stdio mode is currently under development due to MCP SDK API changes. The HTTP/WebSocket mode is fully functional.
 
 For use with MCP clients (Claude Desktop, Cursor, etc.):
 
@@ -56,7 +96,7 @@ For use with MCP clients (Claude Desktop, Cursor, etc.):
 npm run dev -- --mcp
 ```
 
-This will start the server in stdio mode for MCP protocol communication (currently being debugged).
+This starts the server in stdio mode for MCP protocol communication.
 
 ## API Endpoints
 
@@ -198,8 +238,11 @@ This project follows the specification in `specs/001-excalidraw-mcp-server/spec.
 
 See `specs/001-excalidraw-mcp-server/plan.md` for the complete implementation plan.
 
+### Completed Phases
+- ✅ Phase 1: Core Server & MCP Foundation
+- ✅ Phase 2: Real-time Synchronization & Frontend
+
 ### Upcoming Phases
-- Phase 2: Real-time synchronization enhancements & frontend
 - Phase 3: Diagram persistence with SQLite
 - Phase 4: Advanced features (intelligent positioning, user preferences)
 - Phase 5: Deployment, testing & documentation
