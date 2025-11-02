@@ -64,7 +64,22 @@ Diagrams can be saved, loaded, and exported in standard Excalidraw format for sh
 2. **Given** a saved diagram exists, **When** a user requests to export it, **Then** they receive a standard `.excalidraw` JSON file
 3. **Given** a user has an exported diagram file, **When** they import it into official Excalidraw, **Then** all elements render correctly with proper styling
 
-### User Story 5 - Advanced Excalidraw Features (Priority: P3)
+### User Story 5 - User Style Preferences (Priority: P2)
+
+AI agents can save and retrieve user drawing style preferences to create diagrams that match the user's preferred visual style consistently.
+
+**Why this priority**: Enables personalized diagram creation where AI agents automatically apply user's preferred colors, fonts, and styling without manual specification each time.
+
+**Independent Test**: AI agent saves user preferences, then creates multiple diagrams using those preferences without explicitly specifying styles.
+
+**Acceptance Scenarios**:
+
+1. **Given** a user has specific style preferences, **When** an AI agent saves these preferences via MCP tool, **Then** the preferences are persisted and can be retrieved later
+2. **Given** saved user preferences exist, **When** an AI agent creates diagram elements, **Then** elements automatically use the saved style preferences (colors, fonts, stroke styles)
+3. **Given** a user has multiple preference profiles (e.g., "professional", "casual"), **When** an AI agent specifies a profile name, **Then** elements are created using that profile's styles
+4. **Given** no user preferences exist, **When** an AI agent creates elements, **Then** system applies sensible default styling
+
+### User Story 6 - Advanced Excalidraw Features (Priority: P3)
 
 AI agents can use advanced Excalidraw features including custom fonts, images, frames, and freehand drawing.
 
@@ -81,12 +96,37 @@ AI agents can use advanced Excalidraw features including custom fonts, images, f
 ### Edge Cases
 
 - What happens when an AI agent tries to create elements at the exact same coordinates?
-- How does the system handle extremely large diagrams (1000+ elements)?
-- What happens if the WebSocket connection drops during diagram creation?
-- How does the system handle invalid element data from an AI agent?
-- What happens when multiple AI agents try to modify the same diagram simultaneously?
+- **Resolved**: Extremely large diagrams (1000+ elements) → Viewport-based lazy loading with 500px buffer zone, dynamically load/unload elements as user navigates
+- **Resolved**: WebSocket connection drops during diagram creation → Operations queued in memory with retry logic (max 3 retries, exponential backoff)
+- **Resolved**: How does the system handle invalid element data from an AI agent? → Reject the entire batch operation with a detailed error message specifying the invalid element(s).
+- **Resolved**: Multiple AI agents modify same diagram element simultaneously → Conflict detection with version checking, second writer receives error with current state and must retry
 - How does the system handle elements positioned outside the visible canvas area?
 - What happens if an AI agent tries to bind an arrow to a non-existent element?
+- What happens if the JSON file becomes corrupted or unreadable?
+- How does the system handle disk space exhaustion when saving diagrams?
+- What happens if an AI agent retries after conflict but element was deleted in the meantime?
+- **Resolved**: Rate limiting strategy → Per-client: 100 operations/minute per MCP client connection using sliding window algorithm
+- What happens when a client exceeds rate limit during batch operations?
+- How does lazy loading handle elements that span multiple viewport regions?
+- What happens when user zooms out to view entire large diagram at once?
+
+## Clarifications
+
+### Session 2025-11-02
+
+- Q: How should the server respond to invalid data from an AI agent? → A: Reject the entire batch operation with a detailed error message specifying the invalid element(s).
+
+### Session 2025-10-26
+- Q: How should the server identify a "client" for rate-limiting in an anonymous system? → A: Use a temporary session ID generated on first connection (limit resets on reconnect).
+
+- Q: What is the server's behavior for intelligent positioning on a crowded canvas? → A: Return coordinates with minimum overlap and a warning. The tool should also accept an `allowOverlap` parameter if the AI agent intentionally desires an overlap.
+- Q: What storage backend should be used for diagram persistence in the MVP? → A: JSON files for storing complete diagrams, SQLite for metadata. The server should also maintain internal state regarding positioning to help AI agents with locations and other features to improve diagram quality.
+- Q: How should the server manage environment-based configuration variables? → A: Use a `.env` file for local development and system environment variables for production.
+- Q: How should the system handle WebSocket connection failures during diagram creation? Should it queue operations for retry, drop them, or notify the AI agent? → A: Queue operations in memory with retry logic (max 3 retries, exponential backoff) to ensure reliability without data loss for temporary network issues.
+- Q: What should happen when multiple AI agents try to modify the same diagram element simultaneously? Should the system use last-write-wins, conflict detection with rejection, or element-level locking? → A: Conflict detection with rejection (second writer gets error, must retry).
+- Q: What rate limiting strategy should be applied to prevent abuse of the MCP server? Should it be per-client, per-diagram, or per-operation-type? → A: Per-client rate limiting: 100 operations/minute per MCP client connection to prevent single client from overwhelming server while allowing legitimate high-frequency diagram creation.
+- Q: How should the system handle extremely large diagrams (1000+ elements)? Should it implement pagination, lazy loading, or impose a hard limit? → A: Lazy loading with viewport-based rendering: Only load/render elements visible in current viewport plus buffer zone for best performance while maintaining full functionality.
+- Q: What drawing preferences should be stored for users? Should it include element styles (colors, stroke width, fill), default element types, or layout preferences? → A: Complete style preferences including colors (stroke, background, fill), stroke width, stroke style, fill style, roughness, opacity, font family, font size for comprehensive styling control and consistent diagram appearance.
 
 ## Requirements *(mandatory)*
 
@@ -97,71 +137,101 @@ AI agents can use advanced Excalidraw features including custom fonts, images, f
 - **FR-002**: System MUST provide MCP tools for creating all Excalidraw element types (rectangle, ellipse, diamond, arrow, line, text, freedraw, image, frame)
 - **FR-003**: System MUST support batch creation of multiple elements in a single MCP tool call
 - **FR-004**: System MUST validate all element data before creation to prevent invalid diagrams
-- **FR-005**: System MUST return detailed error messages when element creation fails
+- **FR-005**: System MUST return detailed error messages when element creation fails, specifying which elements were invalid.
+- **FR-006**: System MUST track element version numbers for conflict detection
+- **FR-007**: System MUST reject update/delete operations if element version has changed since read (optimistic locking)
+- **FR-005a**: System MUST reject an entire batch operation if any single element within it is invalid.
+- **FR-008**: System MUST return conflict error with current element state when version mismatch detected
 
 #### Advanced Element Properties
-- **FR-006**: System MUST support all Excalidraw element properties including: strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle, roughness, opacity, roundness
-- **FR-007**: System MUST support arrow bindings (startBinding, endBinding) to connect arrows to other elements
-- **FR-008**: System MUST support element grouping via groupIds for treating multiple elements as a unit
-- **FR-009**: System MUST support element locking to prevent modification
-- **FR-010**: System MUST support custom points arrays for lines, arrows, and freedraw elements
-- **FR-011**: System MUST support text properties including fontSize, fontFamily, textAlign, verticalAlign, lineHeight
-- **FR-012**: System MUST support frames for organizing diagram sections
+- **FR-009**: System MUST support all Excalidraw element properties including: strokeColor, backgroundColor, strokeWidth, strokeStyle, fillStyle, roughness, opacity, roundness
+- **FR-010**: System MUST support arrow bindings (startBinding, endBinding) to connect arrows to other elements
+- **FR-011**: System MUST support element grouping via groupIds for treating multiple elements as a unit
+- **FR-012**: System MUST support element locking to prevent modification
+- **FR-013**: System MUST support custom points arrays for lines, arrows, and freedraw elements
+- **FR-014**: System MUST support text properties including fontSize, fontFamily, textAlign, verticalAlign, lineHeight
+- **FR-015**: System MUST support frames for organizing diagram sections
 
 #### Intelligent Positioning
-- **FR-013**: System MUST provide a tool to query existing element positions and dimensions
-- **FR-014**: System MUST provide a tool to suggest optimal coordinates for new elements that avoid overlaps
-- **FR-015**: System MUST calculate bounding boxes for all elements to detect potential overlaps
-- **FR-016**: System MUST support configurable minimum spacing between elements (default: 20px)
+- **FR-016**: System MUST provide a tool to query existing element positions and dimensions
+- **FR-017**: System MUST provide a tool to suggest optimal coordinates for new elements that avoid overlaps, which returns the position with minimum overlap and a warning if no ideal space is found.
+- **FR-017a**: The intelligent positioning tool MUST accept an `allowOverlap` boolean parameter to let the AI agent explicitly permit overlaps.
+- **FR-018**: System MUST calculate bounding boxes for all elements to detect potential overlaps
+- **FR-019**: System MUST support configurable minimum spacing between elements (default: 20px)
 
 #### Real-Time Synchronization
-- **FR-017**: System MUST broadcast element creation events to all connected WebSocket clients within 100ms
-- **FR-018**: System MUST broadcast element update events to all connected WebSocket clients within 100ms
-- **FR-019**: System MUST broadcast element deletion events to all connected WebSocket clients within 100ms
-- **FR-020**: System MUST send complete element state to newly connected clients
-- **FR-021**: System MUST implement WebSocket heartbeat/ping-pong to detect disconnected clients
+- **FR-020**: System MUST broadcast element creation events to all connected WebSocket clients within 100ms
+- **FR-021**: System MUST broadcast element update events to all connected WebSocket clients within 100ms
+- **FR-022**: System MUST broadcast element deletion events to all connected WebSocket clients within 100ms
+- **FR-023**: System MUST send complete element state to newly connected clients
+- **FR-024**: System MUST implement WebSocket heartbeat/ping-pong to detect disconnected clients
+- **FR-025**: System MUST queue failed WebSocket operations in memory with retry logic (max 3 retries, exponential backoff starting at 100ms)
+- **FR-026**: System MUST notify AI agent via error response if operation fails after all retries exhausted
 
 #### Diagram Persistence
-- **FR-022**: System MUST persist diagrams with unique identifiers
-- **FR-023**: System MUST support loading diagrams by identifier
-- **FR-024**: System MUST export diagrams in standard Excalidraw JSON format
-- **FR-025**: System MUST import standard Excalidraw JSON files
-- **FR-026**: System MUST support listing all saved diagrams with metadata (creation date, element count, etc.)
+- **FR-027**: System MUST persist complete diagrams as JSON files with unique identifiers
+- **FR-028**: System MUST store diagram metadata (id, name, createdAt, updatedAt, element count, file path) in SQLite database
+- **FR-029**: System MUST support loading diagrams by identifier (reads metadata from SQLite, loads JSON from file)
+- **FR-030**: System MUST export diagrams in standard Excalidraw JSON format
+- **FR-031**: System MUST import standard Excalidraw JSON files
+- **FR-032**: System MUST support listing all saved diagrams with metadata from SQLite
+- **FR-033**: System MUST maintain in-memory state of element positions, bounding boxes, and version numbers for intelligent positioning and conflict detection
+
+#### User Preferences
+- **FR-060**: System MUST provide MCP tools to save user drawing style preferences
+- **FR-061**: System MUST store user preferences including: strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity, fontFamily, fontSize
+- **FR-062**: System MUST provide MCP tools to retrieve stored user preferences
+- **FR-063**: System MUST allow AI agents to apply user preferences when creating elements
+- **FR-064**: System MUST support multiple preference profiles per user (e.g., "professional", "casual", "dark-mode")
+- **FR-065**: System MUST persist user preferences in SQLite database
+- **FR-066**: System MUST provide default preference values when no user preferences exist
 
 #### Frontend Canvas
-- **FR-027**: System MUST serve a web-based canvas using the official Excalidraw React component
-- **FR-028**: Frontend MUST connect to WebSocket server for real-time updates
-- **FR-029**: Frontend MUST display connection status (connected/disconnected/reconnecting)
-- **FR-030**: Frontend MUST support manual diagram export and import
-- **FR-031**: Frontend MUST provide a clear canvas function
-- **FR-032**: Frontend MUST auto-reconnect on WebSocket disconnection with exponential backoff
+- **FR-034**: System MUST serve a web-based canvas using the official Excalidraw React component
+- **FR-035**: Frontend MUST connect to WebSocket server for real-time updates
+- **FR-036**: Frontend MUST display connection status (connected/disconnected/reconnecting)
+- **FR-037**: Frontend MUST support manual diagram export and import
+- **FR-038**: Frontend MUST provide a clear canvas function
+- **FR-039**: Frontend MUST auto-reconnect on WebSocket disconnection with exponential backoff (starting at 1s, max 30s)
+- **FR-040**: Frontend MUST display retry status when operations are being retried
+- **FR-041**: Frontend MUST display conflict notifications when concurrent modification detected
+- **FR-042**: Frontend MUST implement viewport-based lazy loading for diagrams with 1000+ elements
+- **FR-043**: Frontend MUST load elements within current viewport plus 500px buffer zone on all sides
+- **FR-044**: Frontend MUST dynamically load additional elements as user pans/zooms the canvas
+- **FR-045**: Frontend MUST unload off-screen elements beyond buffer zone to conserve memory
+- **FR-046**: Frontend MUST display element count and loading status for large diagrams
 
 #### Deployment & Installation
-- **FR-033**: System MUST be installable via npm as a global package
-- **FR-034**: System MUST be runnable via npx without installation
-- **FR-035**: System MUST provide an official Docker image
-- **FR-036**: System MUST provide Docker Compose configuration for easy deployment
-- **FR-037**: System MUST support environment-based configuration (port, host, storage path, etc.)
-- **FR-038**: System MUST provide health check endpoints for monitoring
+- **FR-047**: System MUST be installable via npm as a global package
+- **FR-048**: System MUST be runnable via npx without installation
+- **FR-049**: System MUST provide an official Docker image
+- **FR-050**: System MUST provide Docker Compose configuration for easy deployment
+- **FR-051**: System MUST support environment-based configuration using a `.env` file for local development and system environment variables for production (for port, host, SQLite database path, diagram storage directory, etc.).
+- **FR-052**: System MUST provide health check endpoints for monitoring
 
 #### Quality & Reliability
-- **FR-039**: System MUST have minimum 80% code coverage with automated tests
-- **FR-040**: System MUST validate all MCP tool inputs using Zod schemas
-- **FR-041**: System MUST log all operations with appropriate log levels (debug, info, warn, error)
-- **FR-042**: System MUST handle errors gracefully without crashing
-- **FR-043**: System MUST provide detailed API documentation for all MCP tools
+- **FR-053**: System MUST have minimum 80% code coverage with automated tests
+- **FR-054**: System MUST validate all MCP tool inputs using Zod schemas
+- **FR-055**: System MUST log all operations with appropriate log levels (debug, info, warn, error)
+- **FR-056**: System MUST log rate limit violations with client identifier for monitoring
+- **FR-057**: System MUST handle errors gracefully without crashing
+- **FR-058**: System MUST provide detailed API documentation for all MCP tools
+- **FR-059**: System MUST include conflict scenarios, rate limiting, and large diagram handling in automated test suite
 
 ### Non-Functional Requirements
 
 #### Performance
 - **NFR-001**: System MUST handle at least 100 concurrent WebSocket connections
-- **NFR-002**: System MUST support diagrams with up to 5000 elements without performance degradation
+- **NFR-002**: System MUST support diagrams with up to 10,000 elements using viewport-based lazy loading
 - **NFR-003**: Element creation latency MUST be under 50ms (excluding network time)
 - **NFR-004**: WebSocket message broadcast MUST complete within 100ms for 100 clients
+- **NFR-005**: Frontend MUST render initial viewport (with lazy loading) in under 2 seconds for diagrams with 5000+ elements
+- **NFR-006**: Frontend MUST maintain 60 FPS during pan/zoom operations on diagrams with 1000+ visible elements
 
 #### Scalability
-- **NFR-005**: System MUST support horizontal scaling via shared state (Redis or similar)
-- **NFR-006**: System MUST support pluggable storage backends (in-memory, file system, database)
+- **NFR-007**: System MUST support horizontal scaling via shared state (Redis or similar) for future enhancement
+- **NFR-008**: System MUST use SQLite for MVP with architecture supporting future pluggable storage backends
+- **NFR-009**: Lazy loading implementation MUST scale to diagrams with 50,000+ elements without architectural changes
 
 #### Maintainability
 - **NFR-007**: All code MUST be written in TypeScript with strict mode enabled
@@ -171,17 +241,23 @@ AI agents can use advanced Excalidraw features including custom fonts, images, f
 
 #### Security
 - **NFR-011**: System MUST validate and sanitize all input data
-- **NFR-012**: System MUST implement rate limiting on API endpoints
-- **NFR-013**: System MUST support CORS configuration for production deployments
-- **NFR-014**: System MUST not expose sensitive information in error messages
+- **NFR-012**: System MUST implement per-client rate limiting identified by a temporary session ID: 100 operations per minute per session.
+- **NFR-013**: System MUST return HTTP 429 (Too Many Requests) when rate limit exceeded with retry-after header
+- **NFR-014**: System MUST track rate limits using sliding window algorithm for accurate enforcement
+- **NFR-015**: System MUST support CORS configuration for production deployments
+- **NFR-016**: System MUST not expose sensitive information in error messages
 
 ### Key Entities
 
 - **ExcalidrawElement**: Core diagram element
-  - Attributes: id, type, x, y, width, height, angle, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity, groupIds, frameId, locked, link, boundElements, points, startBinding, endBinding, text, fontSize, fontFamily, textAlign, verticalAlign
+  - Attributes: id, type, x, y, width, height, angle, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity, groupIds, frameId, locked, link, boundElements, points, startBinding, endBinding, text, fontSize, fontFamily, textAlign, verticalAlign, version (for conflict detection)
   
 - **Diagram**: Collection of elements with metadata
   - Attributes: id, name, createdAt, updatedAt, elements, appState (theme, viewport, etc.)
+  - Storage: Complete diagram stored as JSON file, metadata in SQLite (id, name, createdAt, updatedAt, elementCount, filePath)
+
+- **PositionState**: In-memory state for intelligent positioning
+  - Attributes: elementBoundingBoxes (Map<elementId, {x, y, width, height}>), occupiedRegions, availableSpace
 
 - **WebSocketClient**: Connected browser client
   - Attributes: id, connectionTime, lastPing, subscribed diagrams
@@ -191,6 +267,19 @@ AI agents can use advanced Excalidraw features including custom fonts, images, f
 
 - **ElementBinding**: Connection between arrow and target element
   - Attributes: elementId, focus, gap, fixedPoint
+
+- **OperationQueue**: In-memory queue for failed WebSocket operations
+  - Attributes: operation (create/update/delete), elementData, retryCount, nextRetryTime, diagramId
+
+- **RateLimitState**: Per-client rate limiting state
+  - Attributes: clientId, operationTimestamps (sliding window), currentCount, windowStartTime
+
+- **ViewportState**: Frontend viewport state for lazy loading
+  - Attributes: x, y, width, height, zoom, bufferZone (500px), visibleElementIds, loadedElementIds
+
+- **UserPreferences**: User's drawing style preferences
+  - Attributes: userId (optional), profileName, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity, fontFamily, fontSize, createdAt, updatedAt
+  - Storage: SQLite table for persistence
 
 ## Success Criteria *(mandatory)*
 
@@ -222,6 +311,8 @@ AI agents can use advanced Excalidraw features including custom fonts, images, f
 - Express.js for HTTP server
 - Zod for schema validation
 - TypeScript for type safety
+- SQLite (better-sqlite3 or similar) for metadata and user preferences storage
+- Node.js fs/promises for JSON file operations
 
 ### Assumptions
 - AI agents have access to Excalidraw documentation to understand element properties
