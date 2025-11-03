@@ -6,6 +6,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { DiagramStore } from '../store/DiagramStore.js';
 import { PersistenceService } from '../persistence/PersistenceService.js';
+import { DatabaseManager } from '../database/Database.js';
 import {
   rectangleElementSchema,
   textElementSchema,
@@ -14,13 +15,15 @@ import {
   arrowElementSchema,
   lineElementSchema,
   batchCreateElementsSchema,
+  updateElementSchema,
+  deleteElementSchema,
   type RectangleElementInput,
   type TextElementInput,
   type EllipseElementInput,
   type DiamondElementInput,
   type ArrowElementInput,
   type LineElementInput,
-} from '../schemas/element.schemas';
+} from '../schemas/element.schemas.js';
 import {
   RectangleElement,
   TextElement,
@@ -29,7 +32,13 @@ import {
   ArrowElement,
   LineElement,
   AnyExcalidrawElement,
-} from '../types/excalidraw';
+} from '../types/excalidraw.js';
+import {
+  suggestPosition,
+  type PositionDirection,
+  type PositioningConfig,
+} from '../utils/positioning.js';
+import { z } from 'zod';
 
 /**
  * Convert input to full element with required fields
@@ -53,11 +62,13 @@ function createElementFromInput<T extends AnyExcalidrawElement>(
  * @param server - MCP server instance
  * @param store - Diagram store instance
  * @param persistenceService - Optional persistence service for save/load operations
+ * @param databaseManager - Optional database manager for user preferences
  */
 export function registerMCPTools(
   server: Server,
   store: DiagramStore,
-  persistenceService?: PersistenceService
+  persistenceService?: PersistenceService,
+  databaseManager?: DatabaseManager
 ): void {
   /**
    * Tool: createRectangle
@@ -444,6 +455,314 @@ export function registerMCPTools(
           };
         }
 
+        case 'updateElement': {
+          const validatedInput = updateElementSchema.parse(args);
+          const updatedElement = await store.updateElement(
+            validatedInput.id,
+            validatedInput.updates,
+            validatedInput.expectedVersion
+          );
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  element: updatedElement,
+                  message: `Element updated successfully: ${updatedElement.id}`,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'deleteElement': {
+          const validatedInput = deleteElementSchema.parse(args);
+          await store.deleteElement(validatedInput.id, validatedInput.expectedVersion);
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  message: `Element deleted successfully: ${validatedInput.id}`,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'getBoundingBoxes': {
+          const boundingBoxes = store.getAllBoundingBoxes();
+          const boxesArray = Array.from(boundingBoxes.entries()).map(([id, box]) => ({
+            id,
+            ...box,
+          }));
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  boundingBoxes: boxesArray,
+                  count: boxesArray.length,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'suggestPosition': {
+          const {
+            width,
+            height,
+            minSpacing = 20,
+            preferredDirection,
+            allowOverlap = false,
+          } = args as {
+            width: number;
+            height: number;
+            minSpacing?: number;
+            preferredDirection?: PositionDirection;
+            allowOverlap?: boolean;
+          };
+
+          const config: PositioningConfig = {
+            minSpacing,
+            preferredDirection,
+            allowOverlap,
+          };
+
+          const suggestion = suggestPosition(
+            width,
+            height,
+            store.getAllBoundingBoxes(),
+            config
+          );
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  suggestion,
+                  message: suggestion.warning || 'Position suggested successfully',
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'saveStylePreference': {
+          if (!databaseManager) {
+            throw new Error('Database manager not available');
+          }
+
+          const {
+            userId = 'default',
+            profileName,
+            strokeColor = '#000000',
+            backgroundColor = 'transparent',
+            fillStyle = 'hachure',
+            strokeWidth = 2,
+            strokeStyle = 'solid',
+            roughness = 1,
+            opacity = 100,
+            fontFamily = '1',
+            fontSize = 20,
+          } = args as {
+            userId?: string;
+            profileName: string;
+            strokeColor?: string;
+            backgroundColor?: string;
+            fillStyle?: string;
+            strokeWidth?: number;
+            strokeStyle?: string;
+            roughness?: number;
+            opacity?: number;
+            fontFamily?: string;
+            fontSize?: number;
+          };
+
+          const now = new Date().toISOString();
+          databaseManager.saveUserPreference({
+            userId,
+            profileName,
+            strokeColor,
+            backgroundColor,
+            fillStyle,
+            strokeWidth,
+            strokeStyle,
+            roughness,
+            opacity,
+            fontFamily,
+            fontSize,
+            createdAt: now,
+            updatedAt: now,
+          });
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  message: `Style preference saved: ${profileName}`,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'getStylePreferences': {
+          if (!databaseManager) {
+            throw new Error('Database manager not available');
+          }
+
+          const { userId = 'default', profileName } = args as {
+            userId?: string;
+            profileName?: string;
+          };
+
+          if (profileName) {
+            const preference = databaseManager.getUserPreference(userId, profileName);
+            if (!preference) {
+              // Return default preferences
+              return {
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      success: true,
+                      preference: {
+                        strokeColor: '#000000',
+                        backgroundColor: 'transparent',
+                        fillStyle: 'hachure',
+                        strokeWidth: 2,
+                        strokeStyle: 'solid',
+                        roughness: 1,
+                        opacity: 100,
+                        fontFamily: '1',
+                        fontSize: 20,
+                      },
+                      message: 'No saved preference found, returning defaults',
+                    }),
+                  },
+                ],
+              };
+            }
+
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    success: true,
+                    preference,
+                  }),
+                },
+              ],
+            };
+          }
+
+          // Get all preferences for user
+          const preferences = databaseManager.getUserPreferences(userId);
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  preferences,
+                  count: preferences.length,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'applyStylePreference': {
+          if (!databaseManager) {
+            throw new Error('Database manager not available');
+          }
+
+          const { userId = 'default', profileName, elementData } = args as {
+            userId?: string;
+            profileName: string;
+            elementData: Partial<AnyExcalidrawElement>;
+          };
+
+          const preference = databaseManager.getUserPreference(userId, profileName);
+          if (!preference) {
+            throw new Error(`Style preference not found: ${profileName}`);
+          }
+
+          // Apply preference to element data
+          const styledElement = {
+            ...elementData,
+            strokeColor: preference.strokeColor,
+            backgroundColor: preference.backgroundColor,
+            fillStyle: preference.fillStyle,
+            strokeWidth: preference.strokeWidth,
+            strokeStyle: preference.strokeStyle,
+            roughness: preference.roughness,
+            opacity: preference.opacity,
+          };
+
+          // If it's a text element, apply font preferences
+          if (elementData.type === 'text') {
+            Object.assign(styledElement, {
+              fontFamily: parseInt(preference.fontFamily),
+              fontSize: preference.fontSize,
+            });
+          }
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  styledElement,
+                  message: `Style preference applied: ${profileName}`,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'deleteStylePreference': {
+          if (!databaseManager) {
+            throw new Error('Database manager not available');
+          }
+
+          const { userId = 'default', profileName } = args as {
+            userId?: string;
+            profileName: string;
+          };
+
+          const deleted = databaseManager.deleteUserPreference(userId, profileName);
+          if (!deleted) {
+            throw new Error(`Style preference not found: ${profileName}`);
+          }
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  message: `Style preference deleted: ${profileName}`,
+                }),
+              },
+            ],
+          };
+        }
+
         default:
           throw new Error(`Unknown tool: ${name}`);
       }
@@ -711,6 +1030,175 @@ export function registerMCPTools(
               data: { type: 'string', description: 'Excalidraw JSON data' },
             },
             required: ['name', 'data'],
+          },
+        },
+        {
+          name: 'updateElement',
+          description: 'Update an existing element with optimistic locking',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', description: 'Element ID to update' },
+              expectedVersion: {
+                type: 'number',
+                description: 'Expected version number for optimistic locking',
+              },
+              updates: {
+                type: 'object',
+                description: 'Partial element updates to apply',
+              },
+            },
+            required: ['id', 'expectedVersion', 'updates'],
+          },
+        },
+        {
+          name: 'deleteElement',
+          description: 'Delete an element with optimistic locking',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', description: 'Element ID to delete' },
+              expectedVersion: {
+                type: 'number',
+                description: 'Expected version number for optimistic locking',
+              },
+            },
+            required: ['id', 'expectedVersion'],
+          },
+        },
+        {
+          name: 'getBoundingBoxes',
+          description: 'Get bounding boxes for all elements on the canvas',
+          inputSchema: {
+            type: 'object',
+            properties: {},
+          },
+        },
+        {
+          name: 'suggestPosition',
+          description:
+            'Suggest optimal position for a new element that avoids overlaps with existing elements',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              width: { type: 'number', description: 'Width of the new element' },
+              height: { type: 'number', description: 'Height of the new element' },
+              minSpacing: {
+                type: 'number',
+                description: 'Minimum spacing between elements (default: 20px)',
+              },
+              preferredDirection: {
+                type: 'string',
+                enum: ['right', 'below', 'left', 'above'],
+                description: 'Preferred direction for positioning',
+              },
+              allowOverlap: {
+                type: 'boolean',
+                description: 'Allow overlaps if no ideal space is found (default: false)',
+              },
+            },
+            required: ['width', 'height'],
+          },
+        },
+        {
+          name: 'saveStylePreference',
+          description: 'Save user drawing style preferences for consistent diagram styling',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              userId: {
+                type: 'string',
+                description: 'User ID (default: "default")',
+              },
+              profileName: {
+                type: 'string',
+                description: 'Profile name (e.g., "professional", "casual")',
+              },
+              strokeColor: { type: 'string', description: 'Stroke color (hex)' },
+              backgroundColor: { type: 'string', description: 'Background color (hex)' },
+              fillStyle: {
+                type: 'string',
+                enum: ['hachure', 'cross-hatch', 'solid'],
+                description: 'Fill style',
+              },
+              strokeWidth: { type: 'number', description: 'Stroke width' },
+              strokeStyle: {
+                type: 'string',
+                enum: ['solid', 'dashed', 'dotted'],
+                description: 'Stroke style',
+              },
+              roughness: {
+                type: 'number',
+                description: 'Roughness (0-2)',
+              },
+              opacity: {
+                type: 'number',
+                description: 'Opacity (0-100)',
+              },
+              fontFamily: {
+                type: 'string',
+                description: 'Font family (1: Virgil, 2: Helvetica, 3: Cascadia, 4: Assistant)',
+              },
+              fontSize: { type: 'number', description: 'Font size' },
+            },
+            required: ['profileName'],
+          },
+        },
+        {
+          name: 'getStylePreferences',
+          description: 'Get saved user style preferences',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              userId: {
+                type: 'string',
+                description: 'User ID (default: "default")',
+              },
+              profileName: {
+                type: 'string',
+                description: 'Profile name to retrieve (omit to get all profiles)',
+              },
+            },
+          },
+        },
+        {
+          name: 'applyStylePreference',
+          description: 'Apply a saved style preference to element data',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              userId: {
+                type: 'string',
+                description: 'User ID (default: "default")',
+              },
+              profileName: {
+                type: 'string',
+                description: 'Profile name to apply',
+              },
+              elementData: {
+                type: 'object',
+                description: 'Element data to apply styles to',
+              },
+            },
+            required: ['profileName', 'elementData'],
+          },
+        },
+        {
+          name: 'deleteStylePreference',
+          description: 'Delete a saved style preference',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              userId: {
+                type: 'string',
+                description: 'User ID (default: "default")',
+              },
+              profileName: {
+                type: 'string',
+                description: 'Profile name to delete',
+              },
+            },
+            required: ['profileName'],
           },
         },
       ],

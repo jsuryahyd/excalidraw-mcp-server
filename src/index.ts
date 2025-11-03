@@ -47,7 +47,7 @@ async function main(): Promise<void> {
   if (isMCPMode) {
     // Run in MCP mode (stdio transport)
     console.error('Starting Excalidraw MCP Server in MCP mode...');
-    await startMCPServer(store, persistenceService);
+    await startMCPServer(store, persistenceService, db);
   } else {
     // Run in HTTP/WebSocket mode
     const PORT = parseInt(process.env.PORT || '3000', 10);

@@ -4,7 +4,19 @@ A robust Model Context Protocol (MCP) server that enables AI agents to create hi
 
 ## Features
 
-### Phase 3 (Current) ✅
+### Phase 4 (Current) ✅
+- ✅ Intelligent positioning system with overlap detection
+- ✅ Position suggestion algorithm with direction preferences
+- ✅ Element update and delete with optimistic locking
+- ✅ User style preferences (save/load/apply)
+- ✅ Multiple style profiles per user
+- ✅ Bounding box queries for collision detection
+- ✅ Configurable minimum spacing
+- ✅ Comprehensive positioning tests
+
+**📖 See [PHASE4_IMPLEMENTATION.md](./PHASE4_IMPLEMENTATION.md) for detailed Phase 4 documentation.**
+
+### Phase 3 ✅
 - ✅ SQLite database for diagram metadata
 - ✅ JSON file storage for diagram data
 - ✅ Save/Load/Delete diagram operations
@@ -261,6 +273,74 @@ Import a diagram from standard Excalidraw JSON format.
 - `name` (string, required): Name for the imported diagram
 - `data` (string, required): Excalidraw JSON data
 
+### updateElement
+Update an existing element with optimistic locking.
+
+**Parameters:**
+- `id` (string, required): Element ID to update
+- `expectedVersion` (number, required): Expected version for optimistic locking
+- `updates` (object, required): Partial element updates to apply
+
+### deleteElement
+Delete an element with optimistic locking.
+
+**Parameters:**
+- `id` (string, required): Element ID to delete
+- `expectedVersion` (number, required): Expected version for optimistic locking
+
+### getBoundingBoxes
+Get bounding boxes for all elements on the canvas.
+
+**Parameters:** None
+
+### suggestPosition
+Suggest optimal position for a new element that avoids overlaps.
+
+**Parameters:**
+- `width` (number, required): Width of the new element
+- `height` (number, required): Height of the new element
+- `minSpacing` (number, optional): Minimum spacing between elements (default: 20px)
+- `preferredDirection` (string, optional): Preferred direction (right, below, left, above)
+- `allowOverlap` (boolean, optional): Allow overlaps if no ideal space found (default: false)
+
+### saveStylePreference
+Save user drawing style preferences for consistent diagram styling.
+
+**Parameters:**
+- `userId` (string, optional): User ID (default: "default")
+- `profileName` (string, required): Profile name (e.g., "professional", "casual")
+- `strokeColor` (string, optional): Stroke color (hex)
+- `backgroundColor` (string, optional): Background color (hex)
+- `fillStyle` (string, optional): Fill style (hachure, cross-hatch, solid)
+- `strokeWidth` (number, optional): Stroke width
+- `strokeStyle` (string, optional): Stroke style (solid, dashed, dotted)
+- `roughness` (number, optional): Roughness (0-2)
+- `opacity` (number, optional): Opacity (0-100)
+- `fontFamily` (string, optional): Font family
+- `fontSize` (number, optional): Font size
+
+### getStylePreferences
+Get saved user style preferences.
+
+**Parameters:**
+- `userId` (string, optional): User ID (default: "default")
+- `profileName` (string, optional): Profile name to retrieve (omit to get all profiles)
+
+### applyStylePreference
+Apply a saved style preference to element data.
+
+**Parameters:**
+- `userId` (string, optional): User ID (default: "default")
+- `profileName` (string, required): Profile name to apply
+- `elementData` (object, required): Element data to apply styles to
+
+### deleteStylePreference
+Delete a saved style preference.
+
+**Parameters:**
+- `userId` (string, optional): User ID (default: "default")
+- `profileName` (string, required): Profile name to delete
+
 ## Development
 
 ### Run Tests
@@ -347,7 +427,7 @@ See `specs/001-excalidraw-mcp-server/plan.md` for the complete implementation pl
 - ✅ Phase 1: Core Server & MCP Foundation
 - ✅ Phase 2: Real-time Synchronization & Frontend
 - ✅ Phase 3: Persistence & Data Management
+- ✅ Phase 4: Advanced Features & Quality of Life
 
 ### Upcoming Phases
-- Phase 4: Advanced features (intelligent positioning, user preferences)
 - Phase 5: Deployment, testing & documentation
