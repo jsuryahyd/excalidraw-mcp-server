@@ -4,7 +4,20 @@ A robust Model Context Protocol (MCP) server that enables AI agents to create hi
 
 ## Features
 
-### Phase 2 (Current) ✅
+### Phase 3 (Current) ✅
+- ✅ SQLite database for diagram metadata
+- ✅ JSON file storage for diagram data
+- ✅ Save/Load/Delete diagram operations
+- ✅ Import/Export Excalidraw format
+- ✅ Auto-save functionality with configurable interval
+- ✅ Frontend save/load UI with dialogs
+- ✅ REST API endpoints for diagram management
+- ✅ Atomic operations (file + database)
+- ✅ Comprehensive integration tests
+
+**📖 See [PHASE3_IMPLEMENTATION.md](./PHASE3_IMPLEMENTATION.md) for detailed Phase 3 documentation.**
+
+### Phase 2 ✅
 - ✅ Enhanced WebSocket broadcasting with <100ms latency
 - ✅ Operation queue with retry logic and exponential backoff
 - ✅ Full Excalidraw frontend canvas with React
@@ -130,6 +143,44 @@ DELETE /api/elements
 
 Removes all elements from the canvas.
 
+#### Save Diagram
+```
+POST /api/diagrams/save
+```
+
+Save or update a diagram with metadata.
+
+**Request Body:**
+```json
+{
+  "id": "optional-diagram-id",
+  "name": "My Diagram",
+  "elements": [...],
+  "appState": {...}
+}
+```
+
+#### Load Diagram
+```
+GET /api/diagrams/load/:id
+```
+
+Load a specific diagram by ID.
+
+#### List Diagrams
+```
+GET /api/diagrams/list
+```
+
+Get all saved diagrams with metadata.
+
+#### Delete Diagram
+```
+DELETE /api/diagrams/delete/:id
+```
+
+Delete a saved diagram.
+
 ### WebSocket Events
 
 The server broadcasts the following events to all connected clients:
@@ -173,6 +224,43 @@ Get all elements from the canvas.
 
 **Parameters:** None
 
+### saveDiagram
+Save the current diagram to persistent storage.
+
+**Parameters:**
+- `id` (string, optional): Diagram ID (generated if not provided)
+- `name` (string, required): Diagram name
+
+### loadDiagram
+Load a saved diagram from persistent storage.
+
+**Parameters:**
+- `id` (string, required): Diagram ID to load
+
+### listDiagrams
+List all saved diagrams with metadata.
+
+**Parameters:** None
+
+### deleteDiagram
+Delete a saved diagram from persistent storage.
+
+**Parameters:**
+- `id` (string, required): Diagram ID to delete
+
+### exportDiagram
+Export a diagram in standard Excalidraw JSON format.
+
+**Parameters:**
+- `id` (string, required): Diagram ID to export
+
+### importDiagram
+Import a diagram from standard Excalidraw JSON format.
+
+**Parameters:**
+- `name` (string, required): Name for the imported diagram
+- `data` (string, required): Excalidraw JSON data
+
 ## Development
 
 ### Run Tests
@@ -214,9 +302,26 @@ Multiple elements can be created in a single operation. If any element in the ba
 
 ## Configuration
 
-Environment variables (optional):
-- `PORT`: Server port (default: 3000)
-- `HOST`: Server host (default: localhost)
+Create a `.env` file based on `.env.example`:
+
+```bash
+# Server Configuration
+PORT=3000
+HOST=localhost
+
+# Database Configuration
+DATA_DIR=./data
+DB_PATH=./data/diagrams.db
+
+# Auto-save Configuration
+AUTO_SAVE_ENABLED=false
+AUTO_SAVE_INTERVAL=30000
+
+# WebSocket Configuration
+WS_HEARTBEAT_INTERVAL=30000
+WS_MAX_RETRIES=3
+WS_RETRY_DELAY=1000
+```
 
 ## Testing
 
@@ -241,8 +346,8 @@ See `specs/001-excalidraw-mcp-server/plan.md` for the complete implementation pl
 ### Completed Phases
 - ✅ Phase 1: Core Server & MCP Foundation
 - ✅ Phase 2: Real-time Synchronization & Frontend
+- ✅ Phase 3: Persistence & Data Management
 
 ### Upcoming Phases
-- Phase 3: Diagram persistence with SQLite
 - Phase 4: Advanced features (intelligent positioning, user preferences)
 - Phase 5: Deployment, testing & documentation
