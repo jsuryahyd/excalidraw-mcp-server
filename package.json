@@ -4,6 +4,9 @@
   "description": "A robust MCP server that enables AI agents to create high-quality Excalidraw diagrams",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "bin": {
+    "excalidraw-mcp-server": "dist/index.js"
+  },
   "scripts": {
     "build": "tsc",
     "dev": "ts-node src/index.ts",

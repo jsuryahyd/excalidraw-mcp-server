@@ -53,6 +53,25 @@ A robust Model Context Protocol (MCP) server that enables AI agents to create hi
 
 ## Installation
 
+### Quick Start with MCP Clients
+
+To use with Claude Desktop, Cursor, or other MCP clients:
+
+**📖 See [MCP_CLIENT_SETUP.md](./MCP_CLIENT_SETUP.md) for detailed MCP client configuration.**
+
+Quick example for Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "excalidraw": {
+      "command": "npx",
+      "args": ["excalidraw-mcp-server", "--mcp"]
+    }
+  }
+}
+```
+
 ### Prerequisites
 - Node.js >= 18.0.0
 - npm >= 9.0.0
@@ -103,6 +122,10 @@ npm run dev
 
 ### Production Deployment
 
+**📖 See [DOCKER_DEPLOYMENT.md](./DOCKER_DEPLOYMENT.md) for Docker and Kubernetes deployment.**
+
+#### Standard Deployment
+
 ```bash
 # Build both backend and frontend
 npm run build
@@ -111,6 +134,17 @@ cd frontend && npm run build && cd ..
 # Start production server
 npm start
 # Serves both API and frontend on http://localhost:3000
+```
+
+#### Docker Deployment
+
+```bash
+# Using Docker Compose (recommended)
+docker-compose up -d
+
+# Or build and run manually
+docker build -t excalidraw-mcp-server .
+docker run -d -p 3000:3000 -v excalidraw-data:/app/data excalidraw-mcp-server
 ```
 
 ### Running in MCP Mode
