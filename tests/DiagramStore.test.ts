@@ -13,7 +13,7 @@ describe('DiagramStore', () => {
     store = new DiagramStore();
   });
 
-  test('should add a new element', () => {
+  test('should add a new element', async () => {
     const element: RectangleElement = {
       id: 'rect-1',
       type: 'rectangle',
@@ -39,7 +39,7 @@ describe('DiagramStore', () => {
       boundElements: null,
     };
 
-    store.addElement(element);
+    await store.addElement(element);
     const retrieved = store.getElement('rect-1');
 
     expect(retrieved).toBeDefined();
@@ -47,7 +47,7 @@ describe('DiagramStore', () => {
     expect(retrieved?.type).toBe('rectangle');
   });
 
-  test('should throw error when adding duplicate element', () => {
+  test('should throw error when adding duplicate element', async () => {
     const element: RectangleElement = {
       id: 'rect-1',
       type: 'rectangle',
@@ -73,14 +73,12 @@ describe('DiagramStore', () => {
       boundElements: null,
     };
 
-    store.addElement(element);
+    await store.addElement(element);
 
-    expect(() => {
-      store.addElement(element);
-    }).toThrow('Element with id rect-1 already exists');
+    await expect(store.addElement(element)).rejects.toThrow('Element with id rect-1 already exists');
   });
 
-  test('should update element with correct version', () => {
+  test('should update element with correct version', async () => {
     const element: TextElement = {
       id: 'text-1',
       type: 'text',
@@ -114,15 +112,15 @@ describe('DiagramStore', () => {
       originalText: 'Hello',
     };
 
-    store.addElement(element);
+    await store.addElement(element);
 
-    const updated = store.updateElement('text-1', { text: 'Hello World' }, 1) as TextElement;
+    const updated = await store.updateElement('text-1', { text: 'Hello World' }, 1) as TextElement;
 
     expect(updated.text).toBe('Hello World');
     expect(updated.version).toBe(2);
   });
 
-  test('should throw error on version mismatch (optimistic locking)', () => {
+  test('should throw error on version mismatch (optimistic locking)', async () => {
     const element: TextElement = {
       id: 'text-1',
       type: 'text',
@@ -156,12 +154,10 @@ describe('DiagramStore', () => {
       originalText: 'Hello',
     };
 
-    store.addElement(element);
+    await store.addElement(element);
 
     // Try to update with wrong version
-    expect(() => {
-      store.updateElement('text-1', { text: 'Hello World' }, 999);
-    }).toThrow('Version mismatch');
+    await expect(store.updateElement('text-1', { text: 'Hello World' }, 999)).rejects.toThrow('Version mismatch');
   });
 
   test('should add multiple elements in batch', () => {
@@ -223,7 +219,7 @@ describe('DiagramStore', () => {
     expect(store.getElement('rect-2')).toBeDefined();
   });
 
-  test('should reject entire batch if any element is invalid (FR-005a)', () => {
+  test('should reject entire batch if any element is invalid (FR-005a)', async () => {
     const element1: RectangleElement = {
       id: 'rect-1',
       type: 'rectangle',
@@ -250,7 +246,7 @@ describe('DiagramStore', () => {
     };
 
     // Add first element
-    store.addElement(element1);
+    await store.addElement(element1);
 
     // Try to add batch with duplicate ID
     const elements: RectangleElement[] = [
