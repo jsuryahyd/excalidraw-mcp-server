@@ -7,9 +7,10 @@ import express from 'express';
 import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'path';
-import { DiagramStore } from './store/DiagramStore';
-import { AnyExcalidrawElement } from './types/excalidraw';
-import { BroadcastManager } from './broadcast/BroadcastManager';
+import { DiagramStore } from './store/DiagramStore.js';
+import { AnyExcalidrawElement } from './types/excalidraw.js';
+import { BroadcastManager } from './broadcast/BroadcastManager.js';
+import { PersistenceService } from './persistence/PersistenceService.js';
 
 /**
  * WebSocket message types
@@ -22,7 +23,10 @@ interface WSMessage {
 /**
  * Create and configure the Express application
  */
-export function createApp(store: DiagramStore): express.Application {
+export function createApp(
+  store: DiagramStore,
+  persistenceService?: PersistenceService
+): express.Application {
   const app = express();
 
   // Middleware
@@ -98,6 +102,136 @@ export function createApp(store: DiagramStore): express.Application {
       res.json({
         success: true,
         message: 'All elements cleared',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      res.status(500).json({
+        success: false,
+        error: message,
+      });
+    }
+  });
+
+  // Save diagram endpoint
+  app.post('/api/diagrams/save', async (req, res) => {
+    if (!persistenceService) {
+      res.status(503).json({
+        success: false,
+        error: 'Persistence service not available',
+      });
+      return;
+    }
+
+    try {
+      const { id, name, elements, appState } = req.body;
+
+      if (!name || !elements) {
+        res.status(400).json({
+          success: false,
+          error: 'Missing required fields: name, elements',
+        });
+        return;
+      }
+
+      const diagramId = id || `diagram_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+      const metadata = await persistenceService.saveDiagram(
+        diagramId,
+        name,
+        elements,
+        appState
+      );
+
+      res.json({
+        success: true,
+        metadata,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      res.status(500).json({
+        success: false,
+        error: message,
+      });
+    }
+  });
+
+  // Load diagram endpoint
+  app.get('/api/diagrams/load/:id', async (req, res) => {
+    if (!persistenceService) {
+      res.status(503).json({
+        success: false,
+        error: 'Persistence service not available',
+      });
+      return;
+    }
+
+    try {
+      const { id } = req.params;
+      const diagram = await persistenceService.loadDiagram(id);
+
+      res.json({
+        success: true,
+        diagram,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      res.status(404).json({
+        success: false,
+        error: message,
+      });
+    }
+  });
+
+  // List diagrams endpoint
+  app.get('/api/diagrams/list', async (_req, res) => {
+    if (!persistenceService) {
+      res.status(503).json({
+        success: false,
+        error: 'Persistence service not available',
+      });
+      return;
+    }
+
+    try {
+      const diagrams = await persistenceService.listDiagrams();
+
+      res.json({
+        success: true,
+        diagrams,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      res.status(500).json({
+        success: false,
+        error: message,
+      });
+    }
+  });
+
+  // Delete diagram endpoint
+  app.delete('/api/diagrams/delete/:id', async (req, res) => {
+    if (!persistenceService) {
+      res.status(503).json({
+        success: false,
+        error: 'Persistence service not available',
+      });
+      return;
+    }
+
+    try {
+      const { id } = req.params;
+      const deleted = await persistenceService.deleteDiagram(id);
+
+      if (!deleted) {
+        res.status(404).json({
+          success: false,
+          error: 'Diagram not found',
+        });
+        return;
+      }
+
+      res.json({
+        success: true,
+        message: 'Diagram deleted successfully',
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';

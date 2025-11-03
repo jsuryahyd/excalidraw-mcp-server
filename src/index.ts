@@ -54,7 +54,7 @@ async function main(): Promise<void> {
     const HOST = process.env.HOST || 'localhost';
 
     // Create Express app
-    const app = createApp(store);
+    const app = createApp(store, persistenceService);
 
     // Create HTTP server
     const httpServer = createServer(app);

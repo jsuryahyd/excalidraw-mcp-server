@@ -20,7 +20,14 @@ export function ExcalidrawCanvas() {
   const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawImperativeAPI | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
   const [retryStatus, setRetryStatus] = useState<string | null>(null);
+  const [showSaveDialog, setShowSaveDialog] = useState(false);
+  const [showLoadDialog, setShowLoadDialog] = useState(false);
+  const [diagramName, setDiagramName] = useState('');
+  const [savedDiagrams, setSavedDiagrams] = useState<any[]>([]);
+  const [currentDiagramId, setCurrentDiagramId] = useState<string | null>(null);
   const isUpdatingFromServer = useRef(false);
+
+  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
   /**
    * Show temporary notification
@@ -201,6 +208,119 @@ export function ExcalidrawCanvas() {
   }, [excalidrawAPI, showNotification]);
 
   /**
+   * Save diagram to backend
+   */
+  const handleSave = useCallback(async () => {
+    if (!excalidrawAPI) return;
+
+    try {
+      const elements = excalidrawAPI.getSceneElements();
+      const appState = excalidrawAPI.getAppState();
+
+      const response = await fetch(`${API_URL}/api/diagrams/save`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: currentDiagramId,
+          name: diagramName || `Diagram ${Date.now()}`,
+          elements,
+          appState,
+        }),
+      });
+
+      if (!response.ok) throw new Error('Save failed');
+
+      const result = await response.json();
+      setCurrentDiagramId(result.metadata.id);
+      setShowSaveDialog(false);
+      setDiagramName('');
+      showNotification('Diagram saved successfully');
+    } catch (error) {
+      console.error('Save error:', error);
+      showNotification('Save failed', 5000);
+    }
+  }, [excalidrawAPI, currentDiagramId, diagramName, API_URL, showNotification]);
+
+  /**
+   * Load saved diagrams list
+   */
+  const loadDiagramsList = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/diagrams/list`);
+      if (!response.ok) throw new Error('Failed to load diagrams');
+
+      const result = await response.json();
+      setSavedDiagrams(result.diagrams || []);
+    } catch (error) {
+      console.error('Load diagrams list error:', error);
+      showNotification('Failed to load diagrams list', 5000);
+    }
+  }, [API_URL, showNotification]);
+
+  /**
+   * Load specific diagram
+   */
+  const handleLoad = useCallback(async (diagramId: string) => {
+    if (!excalidrawAPI) return;
+
+    try {
+      const response = await fetch(`${API_URL}/api/diagrams/load/${diagramId}`);
+      if (!response.ok) throw new Error('Load failed');
+
+      const result = await response.json();
+      const { elements, appState } = result.diagram;
+
+      excalidrawAPI.updateScene({
+        elements: elements || [],
+        appState: appState || {},
+      });
+
+      setCurrentDiagramId(diagramId);
+      setShowLoadDialog(false);
+      showNotification('Diagram loaded successfully');
+    } catch (error) {
+      console.error('Load error:', error);
+      showNotification('Load failed', 5000);
+    }
+  }, [excalidrawAPI, API_URL, showNotification]);
+
+  /**
+   * Delete diagram
+   */
+  const handleDelete = useCallback(async (diagramId: string) => {
+    if (!confirm('Are you sure you want to delete this diagram?')) return;
+
+    try {
+      const response = await fetch(`${API_URL}/api/diagrams/delete/${diagramId}`, {
+        method: 'DELETE',
+      });
+
+      if (!response.ok) throw new Error('Delete failed');
+
+      showNotification('Diagram deleted successfully');
+      loadDiagramsList();
+    } catch (error) {
+      console.error('Delete error:', error);
+      showNotification('Delete failed', 5000);
+    }
+  }, [API_URL, showNotification, loadDiagramsList]);
+
+  /**
+   * Open save dialog
+   */
+  const openSaveDialog = useCallback(() => {
+    setShowSaveDialog(true);
+  }, []);
+
+  /**
+   * Open load dialog
+   */
+  const openLoadDialog = useCallback(() => {
+    setShowLoadDialog(true);
+    loadDiagramsList();
+  }, [loadDiagramsList]);
+
+  /**
    * Get status indicator color (FR-036)
    */
   const getStatusColor = (status: ConnectionStatus): string => {
@@ -242,6 +362,12 @@ export function ExcalidrawCanvas() {
 
         {/* Action Buttons (FR-037, FR-038) */}
         <div className="action-buttons">
+          <button onClick={openSaveDialog} disabled={!excalidrawAPI}>
+            Save
+          </button>
+          <button onClick={openLoadDialog} disabled={!excalidrawAPI}>
+            Load
+          </button>
           <button onClick={handleExport} disabled={!excalidrawAPI}>
             Export
           </button>
@@ -264,6 +390,60 @@ export function ExcalidrawCanvas() {
       {retryStatus && (
         <div className="retry-status">
           {retryStatus}
+        </div>
+      )}
+
+      {/* Save Dialog */}
+      {showSaveDialog && (
+        <div className="dialog-overlay" onClick={() => setShowSaveDialog(false)}>
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <h2>Save Diagram</h2>
+            <input
+              type="text"
+              placeholder="Enter diagram name"
+              value={diagramName}
+              onChange={(e) => setDiagramName(e.target.value)}
+              autoFocus
+            />
+            <div className="dialog-buttons">
+              <button onClick={handleSave}>Save</button>
+              <button onClick={() => setShowSaveDialog(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Load Dialog */}
+      {showLoadDialog && (
+        <div className="dialog-overlay" onClick={() => setShowLoadDialog(false)}>
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <h2>Load Diagram</h2>
+            <div className="diagrams-list">
+              {savedDiagrams.length === 0 ? (
+                <p>No saved diagrams</p>
+              ) : (
+                savedDiagrams.map((diagram) => (
+                  <div key={diagram.id} className="diagram-item">
+                    <div className="diagram-info">
+                      <strong>{diagram.name}</strong>
+                      <span className="diagram-meta">
+                        {diagram.elementCount} elements • {new Date(diagram.updatedAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="diagram-actions">
+                      <button onClick={() => handleLoad(diagram.id)}>Load</button>
+                      <button onClick={() => handleDelete(diagram.id)} className="danger">
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="dialog-buttons">
+              <button onClick={() => setShowLoadDialog(false)}>Close</button>
+            </div>
+          </div>
         </div>
       )}
 
