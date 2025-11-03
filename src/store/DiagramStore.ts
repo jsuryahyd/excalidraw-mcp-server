@@ -2,8 +2,9 @@
  * In-memory store for diagram elements with versioning support
  */
 
-import { AnyExcalidrawElement, BoundingBox } from '../types/excalidraw';
-import { BroadcastManager } from '../broadcast/BroadcastManager';
+import { AnyExcalidrawElement, BoundingBox } from '../types/excalidraw.js';
+import { BroadcastManager } from '../broadcast/BroadcastManager.js';
+import { PersistenceService } from '../persistence/PersistenceService.js';
 
 /**
  * Store for managing diagram elements in memory
@@ -13,6 +14,13 @@ export class DiagramStore {
   private elements: Map<string, AnyExcalidrawElement>;
   private boundingBoxes: Map<string, BoundingBox>;
   private broadcastManager?: BroadcastManager;
+  private persistenceService?: PersistenceService;
+  private autoSaveEnabled: boolean = false;
+  private autoSaveInterval?: NodeJS.Timeout;
+  private autoSaveIntervalMs: number = 30000; // 30 seconds default
+  private currentDiagramId?: string;
+  private currentDiagramName?: string;
+  private isDirty: boolean = false;
 
   constructor() {
     this.elements = new Map();
@@ -28,6 +36,81 @@ export class DiagramStore {
   }
 
   /**
+   * Set the persistence service for auto-save functionality
+   * @param service - The persistence service instance
+   */
+  setPersistenceService(service: PersistenceService): void {
+    this.persistenceService = service;
+  }
+
+  /**
+   * Enable or disable auto-save functionality
+   * @param enabled - Whether to enable auto-save
+   * @param intervalMs - Auto-save interval in milliseconds (default: 30000)
+   */
+  setAutoSave(enabled: boolean, intervalMs: number = 30000): void {
+    this.autoSaveEnabled = enabled;
+    this.autoSaveIntervalMs = intervalMs;
+
+    // Clear existing interval if any
+    if (this.autoSaveInterval) {
+      clearInterval(this.autoSaveInterval);
+      this.autoSaveInterval = undefined;
+    }
+
+    // Start new interval if enabled
+    if (enabled && this.persistenceService) {
+      this.autoSaveInterval = setInterval(() => {
+        this.performAutoSave();
+      }, intervalMs);
+    }
+  }
+
+  /**
+   * Set the current diagram ID and name for auto-save
+   * @param id - Diagram ID
+   * @param name - Diagram name
+   */
+  setCurrentDiagram(id: string, name: string): void {
+    this.currentDiagramId = id;
+    this.currentDiagramName = name;
+  }
+
+  /**
+   * Perform auto-save if enabled and diagram is dirty
+   */
+  private async performAutoSave(): Promise<void> {
+    if (!this.autoSaveEnabled || !this.isDirty || !this.persistenceService) {
+      return;
+    }
+
+    if (!this.currentDiagramId || !this.currentDiagramName) {
+      console.warn('Auto-save skipped: No current diagram set');
+      return;
+    }
+
+    try {
+      const elements = this.getAllElements();
+      await this.persistenceService.saveDiagram(
+        this.currentDiagramId,
+        this.currentDiagramName,
+        elements
+      );
+      this.isDirty = false;
+      console.log(`Auto-saved diagram: ${this.currentDiagramName}`);
+    } catch (error) {
+      console.error('Auto-save failed:', error);
+    }
+  }
+
+  /**
+   * Mark the diagram as dirty (needs saving)
+   */
+  private markDirty(): void {
+    this.isDirty = true;
+  }
+
+  /**
    * Add a new element to the store
    * @param element - The element to add
    * @throws Error if element with same ID already exists
@@ -39,6 +122,7 @@ export class DiagramStore {
 
     this.elements.set(element.id, element);
     this.updateBoundingBox(element);
+    this.markDirty();
 
     // Broadcast element creation (FR-020)
     if (this.broadcastManager) {
@@ -64,6 +148,7 @@ export class DiagramStore {
       this.elements.set(element.id, element);
       this.updateBoundingBox(element);
     }
+    this.markDirty();
   }
 
   /**
@@ -118,6 +203,7 @@ export class DiagramStore {
 
     this.elements.set(id, updatedElement);
     this.updateBoundingBox(updatedElement);
+    this.markDirty();
 
     // Broadcast element update (FR-021)
     if (this.broadcastManager) {
@@ -149,6 +235,7 @@ export class DiagramStore {
 
     this.elements.delete(id);
     this.boundingBoxes.delete(id);
+    this.markDirty();
 
     // Broadcast element deletion (FR-022)
     if (this.broadcastManager) {
@@ -179,6 +266,17 @@ export class DiagramStore {
   clear(): void {
     this.elements.clear();
     this.boundingBoxes.clear();
+    this.isDirty = false;
+  }
+
+  /**
+   * Clean up resources (stop auto-save timer)
+   */
+  destroy(): void {
+    if (this.autoSaveInterval) {
+      clearInterval(this.autoSaveInterval);
+      this.autoSaveInterval = undefined;
+    }
   }
 
   /**

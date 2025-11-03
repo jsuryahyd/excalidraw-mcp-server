@@ -31,5 +31,8 @@ coverage/
 *.sqlite
 *.sqlite3
 
-# Diagram storage
-diagrams/
+# Data directory (diagrams and database)
+data/
+
+# Keep example files
+!.env.example

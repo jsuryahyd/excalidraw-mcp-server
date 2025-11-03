@@ -9,7 +9,8 @@ import {
   ListToolsRequestSchema,
   CallToolRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { DiagramStore } from '../store/DiagramStore';
+import { DiagramStore } from '../store/DiagramStore.js';
+import { PersistenceService } from '../persistence/PersistenceService.js';
 import {
   rectangleElementSchema,
   textElementSchema,
@@ -48,7 +49,10 @@ function createElementFromInput<T extends AnyExcalidrawElement>(
 /**
  * Create and configure MCP server
  */
-export async function createMCPServer(store: DiagramStore): Promise<Server> {
+export async function createMCPServer(
+  store: DiagramStore,
+  persistenceService?: PersistenceService
+): Promise<Server> {
   const server = new Server(
     {
       name: 'excalidraw-mcp-server',
@@ -103,6 +107,71 @@ export async function createMCPServer(store: DiagramStore): Promise<Server> {
             inputSchema: {
               type: 'object',
               properties: {},
+            },
+          },
+          {
+            name: 'saveDiagram',
+            description: 'Save the current diagram to persistent storage',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', description: 'Optional diagram ID' },
+                name: { type: 'string', description: 'Name for the diagram' },
+              },
+              required: ['name'],
+            },
+          },
+          {
+            name: 'loadDiagram',
+            description: 'Load a saved diagram',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', description: 'Diagram ID to load' },
+              },
+              required: ['id'],
+            },
+          },
+          {
+            name: 'listDiagrams',
+            description: 'List all saved diagrams',
+            inputSchema: {
+              type: 'object',
+              properties: {},
+            },
+          },
+          {
+            name: 'deleteDiagram',
+            description: 'Delete a saved diagram',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', description: 'Diagram ID to delete' },
+              },
+              required: ['id'],
+            },
+          },
+          {
+            name: 'exportDiagram',
+            description: 'Export a diagram in Excalidraw format',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', description: 'Diagram ID to export' },
+              },
+              required: ['id'],
+            },
+          },
+          {
+            name: 'importDiagram',
+            description: 'Import a diagram from Excalidraw format',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', description: 'Name for imported diagram' },
+                data: { type: 'string', description: 'Excalidraw JSON data' },
+              },
+              required: ['name', 'data'],
             },
           },
         ],
@@ -174,6 +243,146 @@ export async function createMCPServer(store: DiagramStore): Promise<Server> {
           };
         }
 
+        case 'saveDiagram': {
+          if (!persistenceService) {
+            throw new Error('Persistence service not available');
+          }
+
+          const { id, name: diagramName } = args as { id?: string; name: string };
+          const elements = store.getAllElements();
+          const diagramId = id || `diagram_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+          const metadata = await persistenceService.saveDiagram(diagramId, diagramName, elements);
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  metadata,
+                  message: `Diagram saved: ${diagramName}`,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'loadDiagram': {
+          if (!persistenceService) {
+            throw new Error('Persistence service not available');
+          }
+
+          const { id } = args as { id: string };
+          const diagramData = await persistenceService.loadDiagram(id);
+
+          store.clear();
+          store.addElements(diagramData.elements);
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  diagram: diagramData,
+                  message: `Diagram loaded: ${id}`,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'listDiagrams': {
+          if (!persistenceService) {
+            throw new Error('Persistence service not available');
+          }
+
+          const diagrams = await persistenceService.listDiagrams();
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  diagrams,
+                  count: diagrams.length,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'deleteDiagram': {
+          if (!persistenceService) {
+            throw new Error('Persistence service not available');
+          }
+
+          const { id } = args as { id: string };
+          const deleted = await persistenceService.deleteDiagram(id);
+
+          if (!deleted) {
+            throw new Error(`Diagram not found: ${id}`);
+          }
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  message: `Diagram deleted: ${id}`,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'exportDiagram': {
+          if (!persistenceService) {
+            throw new Error('Persistence service not available');
+          }
+
+          const { id } = args as { id: string };
+          const exportData = await persistenceService.exportDiagram(id);
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  data: exportData,
+                  message: `Diagram exported: ${id}`,
+                }),
+              },
+            ],
+          };
+        }
+
+        case 'importDiagram': {
+          if (!persistenceService) {
+            throw new Error('Persistence service not available');
+          }
+
+          const { name: diagramName, data } = args as { name: string; data: string };
+          const metadata = await persistenceService.importDiagram(diagramName, data);
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  success: true,
+                  metadata,
+                  message: `Diagram imported: ${diagramName}`,
+                }),
+              },
+            ],
+          };
+        }
+
         default:
           throw new Error(`Unknown tool: ${name}`);
       }
@@ -202,8 +411,11 @@ export async function createMCPServer(store: DiagramStore): Promise<Server> {
 /**
  * Start MCP server with stdio transport
  */
-export async function startMCPServer(store: DiagramStore): Promise<void> {
-  const server = await createMCPServer(store);
+export async function startMCPServer(
+  store: DiagramStore,
+  persistenceService?: PersistenceService
+): Promise<void> {
+  const server = await createMCPServer(store, persistenceService);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
