@@ -1,11 +1,13 @@
 /**
  * Excalidraw Canvas Component
  * Implements FR-034 to FR-041: Frontend canvas with real-time sync
+ * Now supports multiple sessions for concurrent AI agent work
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { Excalidraw, exportToBlob, loadFromBlob } from '@excalidraw/excalidraw';
 import { useWebSocket, type ConnectionStatus } from '../hooks/useWebSocket';
+import { useSession } from '../contexts/SessionContext';
 import './ExcalidrawCanvas.css';
 
 // Type for Excalidraw API
@@ -15,8 +17,10 @@ const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:3000';
 
 /**
  * Main Excalidraw canvas component with real-time synchronization
+ * Supports session-based isolation for multiple concurrent diagrams
  */
 export function ExcalidrawCanvas() {
+  const { activeSessionId, getActiveSession } = useSession();
   const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawImperativeAPI | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
   const [retryStatus, setRetryStatus] = useState<string | null>(null);
@@ -115,14 +119,16 @@ export function ExcalidrawCanvas() {
   }, [excalidrawAPI, showNotification]);
 
   /**
-   * WebSocket connection with auto-reconnect (FR-035, FR-039)
+   * WebSocket connection with session-specific room (FR-035, FR-039)
    */
-  const { status, requestSync } = useWebSocket({
-    url: WS_URL,
+  const sessionUrl = activeSessionId ? `${WS_URL}?session=${activeSessionId}` : WS_URL;
+  
+  const { status, requestSync, send } = useWebSocket({
+    url: sessionUrl,
     onMessage: handleWebSocketMessage,
     onConnect: () => {
-      console.log('Connected to server');
-      showNotification('Connected to server');
+      console.log(`Connected to server (Session: ${activeSessionId})`);
+      showNotification(`Connected to ${getActiveSession()?.name || 'session'}`);
       // Request full sync on connect
       setTimeout(() => requestSync(), 100);
     },
@@ -131,6 +137,21 @@ export function ExcalidrawCanvas() {
       showNotification('Disconnected from server', 5000);
     },
   });
+
+  /**
+   * Clear canvas when switching sessions
+   */
+  useEffect(() => {
+    if (excalidrawAPI && activeSessionId) {
+      console.log(`Switching to session: ${activeSessionId}`);
+      // Clear the canvas for the new session
+      excalidrawAPI.updateScene({
+        elements: [],
+      });
+      // Request sync for the new session
+      setTimeout(() => requestSync(), 100);
+    }
+  }, [activeSessionId, excalidrawAPI, requestSync]);
 
   /**
    * Export diagram to file (FR-037)
@@ -358,24 +379,29 @@ export function ExcalidrawCanvas() {
             style={{ backgroundColor: getStatusColor(status) }}
           />
           <span className="status-text">{getStatusText(status)}</span>
+          {getActiveSession() && (
+            <span className="session-name-badge">
+              {getActiveSession()?.name}
+            </span>
+          )}
         </div>
 
         {/* Action Buttons (FR-037, FR-038) */}
         <div className="action-buttons">
-          <button onClick={openSaveDialog} disabled={!excalidrawAPI}>
-            Save
+          <button onClick={openSaveDialog} disabled={!excalidrawAPI} title="Save current session">
+            💾 Save Session
           </button>
-          <button onClick={openLoadDialog} disabled={!excalidrawAPI}>
-            Load
+          <button onClick={openLoadDialog} disabled={!excalidrawAPI} title="Load into current session">
+            📂 Load
           </button>
-          <button onClick={handleExport} disabled={!excalidrawAPI}>
-            Export
+          <button onClick={handleExport} disabled={!excalidrawAPI} title="Export current session">
+            📤 Export
           </button>
-          <button onClick={handleImport} disabled={!excalidrawAPI}>
-            Import
+          <button onClick={handleImport} disabled={!excalidrawAPI} title="Import into current session">
+            📥 Import
           </button>
-          <button onClick={handleClear} disabled={!excalidrawAPI} className="danger">
-            Clear
+          <button onClick={handleClear} disabled={!excalidrawAPI} className="danger" title="Clear current session">
+            🗑️ Clear Session
           </button>
         </div>
       </div>

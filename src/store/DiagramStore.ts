@@ -1,18 +1,21 @@
 /**
  * In-memory store for diagram elements with versioning support
+ * Now supports session-based element isolation
  */
 
-import { AnyExcalidrawElement, BoundingBox } from '../types/excalidraw.js';
-import { BroadcastManager } from '../broadcast/BroadcastManager.js';
-import { PersistenceService } from '../persistence/PersistenceService.js';
+import { AnyExcalidrawElement, BoundingBox } from '../types/excalidraw';
+import { BroadcastManager } from '../broadcast/BroadcastManager';
+import { PersistenceService } from '../persistence/PersistenceService';
 
 /**
  * Store for managing diagram elements in memory
  * Implements versioning for optimistic locking (FR-006, FR-007)
+ * Supports session-based element isolation for concurrent work
  */
 export class DiagramStore {
-  private elements: Map<string, AnyExcalidrawElement>;
-  private boundingBoxes: Map<string, BoundingBox>;
+  // Session-based storage: sessionId -> elements map
+  private sessionElements: Map<string, Map<string, AnyExcalidrawElement>>;
+  private sessionBoundingBoxes: Map<string, Map<string, BoundingBox>>;
   private broadcastManager?: BroadcastManager;
   private persistenceService?: PersistenceService;
   private autoSaveEnabled: boolean = false;
@@ -21,10 +24,59 @@ export class DiagramStore {
   private currentDiagramId?: string;
   private currentDiagramName?: string;
   private isDirty: boolean = false;
+  private currentSessionId: string = 'default';
 
   constructor() {
-    this.elements = new Map();
-    this.boundingBoxes = new Map();
+    this.sessionElements = new Map();
+    this.sessionBoundingBoxes = new Map();
+    // Initialize default session
+    this.sessionElements.set('default', new Map());
+    this.sessionBoundingBoxes.set('default', new Map());
+  }
+
+  /**
+   * Set the current session ID
+   * @param sessionId - The session ID to use
+   */
+  setCurrentSession(sessionId: string): void {
+    this.currentSessionId = sessionId;
+    // Ensure session exists
+    if (!this.sessionElements.has(sessionId)) {
+      this.sessionElements.set(sessionId, new Map());
+      this.sessionBoundingBoxes.set(sessionId, new Map());
+    }
+  }
+
+  /**
+   * Get the current session ID
+   * @returns Current session ID
+   */
+  getCurrentSession(): string {
+    return this.currentSessionId;
+  }
+
+  /**
+   * Get elements map for current session
+   */
+  private getSessionElements(): Map<string, AnyExcalidrawElement> {
+    let elements = this.sessionElements.get(this.currentSessionId);
+    if (!elements) {
+      elements = new Map();
+      this.sessionElements.set(this.currentSessionId, elements);
+    }
+    return elements;
+  }
+
+  /**
+   * Get bounding boxes map for current session
+   */
+  private getSessionBoundingBoxes(): Map<string, BoundingBox> {
+    let boxes = this.sessionBoundingBoxes.get(this.currentSessionId);
+    if (!boxes) {
+      boxes = new Map();
+      this.sessionBoundingBoxes.set(this.currentSessionId, boxes);
+    }
+    return boxes;
   }
 
   /**
@@ -111,16 +163,17 @@ export class DiagramStore {
   }
 
   /**
-   * Add a new element to the store
+   * Add a new element to the store (in current session)
    * @param element - The element to add
    * @throws Error if element with same ID already exists
    */
   async addElement(element: AnyExcalidrawElement): Promise<void> {
-    if (this.elements.has(element.id)) {
+    const elements = this.getSessionElements();
+    if (elements.has(element.id)) {
       throw new Error(`Element with id ${element.id} already exists`);
     }
 
-    this.elements.set(element.id, element);
+    elements.set(element.id, element);
     this.updateBoundingBox(element);
     this.markDirty();
 
@@ -131,45 +184,46 @@ export class DiagramStore {
   }
 
   /**
-   * Add multiple elements in a batch operation
+   * Add multiple elements in a batch operation (in current session)
    * @param elements - Array of elements to add
    * @throws Error if any element ID already exists
    */
   addElements(elements: AnyExcalidrawElement[]): void {
+    const sessionElements = this.getSessionElements();
     // Validate all elements first (FR-005a: reject entire batch on failure)
     for (const element of elements) {
-      if (this.elements.has(element.id)) {
+      if (sessionElements.has(element.id)) {
         throw new Error(`Element with id ${element.id} already exists`);
       }
     }
 
     // If validation passes, add all elements
     for (const element of elements) {
-      this.elements.set(element.id, element);
+      sessionElements.set(element.id, element);
       this.updateBoundingBox(element);
     }
     this.markDirty();
   }
 
   /**
-   * Get an element by ID
+   * Get an element by ID (from current session)
    * @param id - Element ID
    * @returns The element or undefined if not found
    */
   getElement(id: string): AnyExcalidrawElement | undefined {
-    return this.elements.get(id);
+    return this.getSessionElements().get(id);
   }
 
   /**
-   * Get all elements
+   * Get all elements (from current session)
    * @returns Array of all elements
    */
   getAllElements(): AnyExcalidrawElement[] {
-    return Array.from(this.elements.values());
+    return Array.from(this.getSessionElements().values());
   }
 
   /**
-   * Update an existing element with optimistic locking
+   * Update an existing element with optimistic locking (in current session)
    * @param id - Element ID
    * @param updates - Partial element updates
    * @param expectedVersion - Expected version for optimistic locking
@@ -180,7 +234,8 @@ export class DiagramStore {
     updates: Partial<AnyExcalidrawElement>,
     expectedVersion: number
   ): Promise<AnyExcalidrawElement> {
-    const element = this.elements.get(id);
+    const elements = this.getSessionElements();
+    const element = elements.get(id);
 
     if (!element) {
       throw new Error(`Element with id ${id} not found`);
@@ -201,7 +256,7 @@ export class DiagramStore {
       versionNonce: Math.floor(Math.random() * 1000000),
     } as AnyExcalidrawElement;
 
-    this.elements.set(id, updatedElement);
+    elements.set(id, updatedElement);
     this.updateBoundingBox(updatedElement);
     this.markDirty();
 
@@ -214,13 +269,15 @@ export class DiagramStore {
   }
 
   /**
-   * Delete an element with optimistic locking
+   * Delete an element with optimistic locking (from current session)
    * @param id - Element ID
    * @param expectedVersion - Expected version for optimistic locking
    * @throws Error if element not found or version mismatch
    */
   async deleteElement(id: string, expectedVersion: number): Promise<void> {
-    const element = this.elements.get(id);
+    const elements = this.getSessionElements();
+    const boundingBoxes = this.getSessionBoundingBoxes();
+    const element = elements.get(id);
 
     if (!element) {
       throw new Error(`Element with id ${id} not found`);
@@ -233,8 +290,8 @@ export class DiagramStore {
       );
     }
 
-    this.elements.delete(id);
-    this.boundingBoxes.delete(id);
+    elements.delete(id);
+    boundingBoxes.delete(id);
     this.markDirty();
 
     // Broadcast element deletion (FR-022)
@@ -244,28 +301,28 @@ export class DiagramStore {
   }
 
   /**
-   * Get bounding box for an element
+   * Get bounding box for an element (from current session)
    * @param id - Element ID
    * @returns Bounding box or undefined if not found
    */
   getBoundingBox(id: string): BoundingBox | undefined {
-    return this.boundingBoxes.get(id);
+    return this.getSessionBoundingBoxes().get(id);
   }
 
   /**
-   * Get all bounding boxes
+   * Get all bounding boxes (from current session)
    * @returns Map of element IDs to bounding boxes
    */
   getAllBoundingBoxes(): Map<string, BoundingBox> {
-    return new Map(this.boundingBoxes);
+    return new Map(this.getSessionBoundingBoxes());
   }
 
   /**
-   * Clear all elements from the store
+   * Clear all elements from the current session
    */
   clear(): void {
-    this.elements.clear();
-    this.boundingBoxes.clear();
+    this.getSessionElements().clear();
+    this.getSessionBoundingBoxes().clear();
     this.isDirty = false;
   }
 
@@ -280,15 +337,15 @@ export class DiagramStore {
   }
 
   /**
-   * Get the count of elements in the store
+   * Get the count of elements in the current session
    * @returns Number of elements
    */
   getElementCount(): number {
-    return this.elements.size;
+    return this.getSessionElements().size;
   }
 
   /**
-   * Update the bounding box for an element
+   * Update the bounding box for an element (in current session)
    * @param element - The element to calculate bounding box for
    */
   private updateBoundingBox(element: AnyExcalidrawElement): void {
@@ -301,6 +358,6 @@ export class DiagramStore {
       height: element.height,
     };
 
-    this.boundingBoxes.set(element.id, boundingBox);
+    this.getSessionBoundingBoxes().set(element.id, boundingBox);
   }
 }

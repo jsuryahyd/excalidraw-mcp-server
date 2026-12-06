@@ -119,38 +119,41 @@ export class BroadcastManager {
       timestamp: operation.timestamp,
     });
 
-    let failedClients = 0;
     let totalClients = 0;
 
     // Broadcast to all connected clients
-    const broadcastPromises: Promise<void>[] = [];
+    const broadcastPromises: Promise<{ success: boolean }>[] = [];
 
     this.wss.clients.forEach((client) => {
       totalClients++;
-      if (client.readyState === WebSocket.OPEN) {
-        const promise = new Promise<void>((resolve, reject) => {
-          try {
-            client.send(message, (error) => {
-              if (error) {
-                failedClients++;
-                reject(error);
-              } else {
-                resolve();
-              }
-            });
-          } catch (error) {
-            failedClients++;
-            reject(error);
-          }
-        });
-        broadcastPromises.push(promise);
-      } else {
-        failedClients++;
-      }
+      
+      const promise = new Promise<{ success: boolean }>((resolve, reject) => {
+        if (client.readyState !== WebSocket.OPEN) {
+          resolve({ success: false });
+          return;
+        }
+
+        try {
+          client.send(message, (error) => {
+            if (error) {
+              resolve({ success: false });
+            } else {
+              resolve({ success: true });
+            }
+          });
+        } catch (error) {
+          resolve({ success: false });
+        }
+      });
+      
+      broadcastPromises.push(promise);
     });
 
-    // Wait for all broadcasts to complete
-    await Promise.allSettled(broadcastPromises);
+    // Wait for all broadcasts to complete and count failures
+    const results = await Promise.allSettled(broadcastPromises);
+    const failedClients = results.filter(
+      (r) => r.status === 'rejected' || (r.status === 'fulfilled' && !r.value.success)
+    ).length;
 
     const latency = Date.now() - startTime;
 

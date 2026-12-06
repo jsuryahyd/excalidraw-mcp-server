@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { DatabaseManager, DiagramMetadata } from '../database/Database.js';
-import { AnyExcalidrawElement } from '../types/excalidraw.js';
+import { DatabaseManager, DiagramMetadata } from '../database/Database';
+import { AnyExcalidrawElement } from '../types/excalidraw';
 
 /**
  * Interface for a complete diagram with elements and metadata

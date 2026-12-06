@@ -241,12 +241,25 @@ describe('BroadcastManager', () => {
 
   describe('Retry Logic (FR-025, FR-026)', () => {
     it('should queue failed operations for retry', async () => {
-      // Create a client and immediately close it to simulate failure
+      // Create a client
       const client = await createMockClient();
-      client.close();
-
-      // Wait for close to complete
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      
+      // Keep track of call count to fail first attempt, succeed on retry
+      let callCount = 0;
+      const originalSend = client.send.bind(client);
+      
+      client.send = jest.fn((data: any, callback?: (err?: Error) => void) => {
+        callCount++;
+        if (callCount === 1) {
+          // First call fails
+          if (callback) {
+            setImmediate(() => callback(new Error('Simulated send failure')));
+          }
+        } else {
+          // Subsequent calls succeed
+          originalSend(data, callback);
+        }
+      }) as any;
 
       const element: any = {
         id: 'test-5',
@@ -283,6 +296,9 @@ describe('BroadcastManager', () => {
 
       // Should have queued for retry
       expect(broadcastManager.getQueueSize()).toBeGreaterThan(0);
+      
+      // Restore original send
+      client.send = originalSend;
     });
 
     it('should call failure callback after max retries', async () => {
@@ -290,11 +306,15 @@ describe('BroadcastManager', () => {
       const failureCallback = jest.fn();
       const manager = new BroadcastManager(wss, failureCallback);
 
-      // Create and close a client
+      // Create a client and mock send to always fail
       const client = await createMockClient();
-      client.close();
-
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      
+      client.send = jest.fn((data: any, callback?: (err?: Error) => void) => {
+        // Always fail
+        if (callback) {
+          setImmediate(() => callback(new Error('Persistent send failure')));
+        }
+      }) as any;
 
       const element: any = {
         id: 'test-6',

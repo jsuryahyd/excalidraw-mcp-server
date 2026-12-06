@@ -1,15 +1,20 @@
 /**
- * Main App Component
+ * Main App Component with Session Management
  */
 
+import { SessionProvider } from './contexts/SessionContext';
+import { Sidebar } from './components/Sidebar';
 import { ExcalidrawCanvas } from './components/ExcalidrawCanvas';
 import './App.css';
 
 function App() {
   return (
-    <div className="App">
-      <ExcalidrawCanvas />
-    </div>
+    <SessionProvider>
+      <div className="App">
+        <Sidebar />
+        <ExcalidrawCanvas />
+      </div>
+    </SessionProvider>
   );
 }
 

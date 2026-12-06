@@ -3,7 +3,7 @@
  * Implements FR-016, FR-017, FR-018, FR-019
  */
 
-import { BoundingBox } from '../types/excalidraw.js';
+import { BoundingBox } from '../types/excalidraw';
 
 /**
  * Direction preference for positioning new elements

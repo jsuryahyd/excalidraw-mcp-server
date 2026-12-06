@@ -102,11 +102,14 @@ Then add to `claude_desktop_config.json`:
         "DATA_DIR": "./excalidraw-data",
         "AUTO_SAVE_ENABLED": "true",
         "AUTO_SAVE_INTERVAL": "30000"
-      }
+      },
+      "stderr": "inherit"
     }
   }
 }
 ```
+
+**Note:** The `"stderr": "inherit"` option ensures error messages are visible in the MCP client logs.
 
 #### Option B: Using Absolute Path
 
@@ -120,7 +123,8 @@ Then add to `claude_desktop_config.json`:
         "DATA_DIR": "./excalidraw-data",
         "AUTO_SAVE_ENABLED": "true",
         "AUTO_SAVE_INTERVAL": "30000"
-      }
+      },
+      "stderr": "inherit"
     }
   }
 }
@@ -142,7 +146,8 @@ Replace `/absolute/path/to/excalidraw-mcp-server` with your actual path, for exa
       "env": {
         "DATA_DIR": "./excalidraw-data",
         "AUTO_SAVE_ENABLED": "true"
-      }
+      },
+      "stderr": "inherit"
     }
   }
 }
@@ -160,7 +165,8 @@ Once published to npm:
       "env": {
         "DATA_DIR": "./excalidraw-data",
         "AUTO_SAVE_ENABLED": "true"
-      }
+      },
+      "stderr": "inherit"
     }
   }
 }
@@ -234,6 +240,7 @@ Configure the server behavior using environment variables:
 | `DB_PATH` | Path to SQLite database | `./data/diagrams.db` |
 | `AUTO_SAVE_ENABLED` | Enable auto-save functionality | `false` |
 | `AUTO_SAVE_INTERVAL` | Auto-save interval in milliseconds | `30000` (30s) |
+| `LOG_LEVEL` | Logging level (error, warn, info, debug) | `info` |
 | `PORT` | HTTP server port (non-MCP mode) | `3000` |
 | `HOST` | HTTP server host (non-MCP mode) | `localhost` |
 
@@ -318,27 +325,94 @@ The AI will:
 
 ## Troubleshooting
 
+### Viewing Log Files
+
+The MCP server writes detailed logs to help diagnose connection and runtime issues:
+
+**Log file locations:**
+- Startup log: `./data/logs/mcp-startup.log` (or `$DATA_DIR/logs/mcp-startup.log`) - **Check this first for startup failures**
+- Main log: `./data/logs/mcp-server.log` (or `$DATA_DIR/logs/mcp-server.log`)
+- Error log: `./data/logs/mcp-error.log` (or `$DATA_DIR/logs/mcp-error.log`)
+
+**Important:** The `mcp-startup.log` file is created immediately when the server starts, even before the main logger initializes. This is the most reliable place to check for startup failures.
+
+**To view logs in real-time:**
+```bash
+# View startup log (check this first for failures)
+cat ./data/logs/mcp-startup.log
+
+# View main log
+tail -f ./data/logs/mcp-server.log
+
+# View error log only
+tail -f ./data/logs/mcp-error.log
+
+# View last 100 lines
+tail -n 100 ./data/logs/mcp-server.log
+
+# View all startup attempts
+cat ./data/logs/mcp-startup.log | grep "Starting"
+```
+
+**Log rotation:**
+- Logs automatically rotate when they reach 10MB
+- Up to 5 historical log files are kept
+- Older logs are automatically deleted
+
+**Adjusting log level:**
+Set the `LOG_LEVEL` environment variable in your MCP client config:
+```json
+{
+  "mcpServers": {
+    "excalidraw": {
+      "command": "excalidraw-mcp-server",
+      "args": ["--mcp"],
+      "env": {
+        "LOG_LEVEL": "debug"
+      },
+      "stderr": "inherit"
+    }
+  }
+}
+```
+
+Available log levels: `error`, `warn`, `info`, `debug`
+
+**Note:** Always include `"stderr": "inherit"` in your config to see error messages in your MCP client's logs.
+
 ### Server Not Connecting
 
-1. **Check Node.js version:**
+1. **Check the startup log file first (most important):**
+   ```bash
+   cat ./data/logs/mcp-startup.log
+   ```
+   This file is created immediately and will show you exactly where the startup failed.
+
+2. **Check the error log:**
+   ```bash
+   cat ./data/logs/mcp-error.log
+   ```
+
+3. **Check Node.js version:**
    ```bash
    node --version  # Should be >= 18.0.0
    ```
 
-2. **Verify the build:**
+4. **Verify the build:**
    ```bash
    cd /path/to/excalidraw-mcp-server
    npm run build
    ls dist/index.js  # Should exist
    ```
 
-3. **Test the server directly:**
+5. **Test the server directly:**
    ```bash
    node dist/index.js --mcp
    # Should start without errors
+   # Check logs at ./data/logs/mcp-server.log
    ```
 
-4. **Check MCP client logs:**
+6. **Check MCP client logs:**
    - Claude Desktop: Check console logs
    - Cursor: Check MCP server status in settings
 
@@ -393,11 +467,67 @@ chmod 755 ./excalidraw-data
 
 ### Database Locked Errors
 
-If you see "database is locked" errors:
+If you see "database is locked" errors in the logs:
 
-1. Close all instances of the server
-2. Delete the database file: `rm ./data/diagrams.db`
-3. Restart the server (it will recreate the database)
+1. Check the error log: `cat ./data/logs/mcp-error.log`
+2. Close all instances of the server
+3. Delete the database file: `rm ./data/diagrams.db`
+4. Restart the server (it will recreate the database)
+
+### MCP Server Disconnecting on Startup
+
+If the server disconnects immediately after starting:
+
+1. **Check startup log first (most important):**
+   ```bash
+   cat ./data/logs/mcp-startup.log
+   ```
+   This file contains detailed information about:
+   - Node.js version and platform
+   - Working directory and arguments
+   - Environment variables
+   - Exact point of failure with stack traces
+
+2. **Check error logs:**
+   ```bash
+   cat ./data/logs/mcp-error.log
+   ```
+
+3. **Look for common issues in the startup log:**
+   - Missing dependencies: Run `npm install`
+   - Build errors: Run `npm run build`
+   - Permission issues: Check file permissions on data directory
+   - TypeScript compilation errors
+   - Missing `.js` extensions in imports
+
+4. **Enable stderr in MCP client config:**
+   Make sure your config includes `"stderr": "inherit"`:
+   ```json
+   {
+     "mcpServers": {
+       "excalidraw": {
+         "command": "excalidraw-mcp-server",
+         "args": ["--mcp"],
+         "stderr": "inherit"
+       }
+     }
+   }
+   ```
+
+5. **Enable debug logging:**
+   Add `"LOG_LEVEL": "debug"` to your MCP client config
+
+6. **Test standalone:**
+   ```bash
+   # Run with debug logging
+   LOG_LEVEL=debug node dist/index.js --mcp
+   ```
+
+7. **Check the full startup sequence:**
+   ```bash
+   # See all startup messages in order
+   cat ./data/logs/mcp-startup.log | jq -r '.timestamp + " " + .message'
+   ```
 
 ## Running with Frontend (Development)
 

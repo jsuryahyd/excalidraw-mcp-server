@@ -7,10 +7,10 @@ import express from 'express';
 import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'path';
-import { DiagramStore } from './store/DiagramStore.js';
-import { AnyExcalidrawElement } from './types/excalidraw.js';
-import { BroadcastManager } from './broadcast/BroadcastManager.js';
-import { PersistenceService } from './persistence/PersistenceService.js';
+import { DiagramStore } from './store/DiagramStore';
+import { AnyExcalidrawElement } from './types/excalidraw';
+import { BroadcastManager } from './broadcast/BroadcastManager';
+import { PersistenceService } from './persistence/PersistenceService';
 
 /**
  * WebSocket message types
@@ -31,7 +31,7 @@ export function createApp(
 
   // Middleware
   app.use(express.json());
-  
+
   // Enable CORS for frontend
   app.use((_req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
@@ -242,11 +242,70 @@ export function createApp(
     }
   });
 
+  // Export diagram endpoint
+  app.get('/api/diagrams/:id/export', async (req, res) => {
+    if (!persistenceService) {
+      res.status(503).json({
+        success: false,
+        error: 'Persistence service not available',
+      });
+      return;
+    }
+
+    try {
+      const { id } = req.params;
+      const format = (req.query.format as string) || 'svg';
+      const scale = parseFloat((req.query.scale as string) || '1');
+
+      const diagram = await persistenceService.loadDiagram(id);
+      if (!diagram) {
+        res.status(404).json({
+          success: false,
+          error: 'Diagram not found',
+        });
+        return;
+      }
+
+      const { elements, appState } = diagram;
+      // Import dynamically to avoid issues if dependencies are missing
+      const { generateSvg, generatePng, generateWebp } = await import('./utils/export');
+
+      let buffer: Buffer | string;
+      let contentType: string;
+
+      switch (format.toLowerCase()) {
+        case 'png':
+          buffer = await generatePng(elements, appState, {}, scale);
+          contentType = 'image/png';
+          break;
+        case 'webp':
+          buffer = await generateWebp(elements, appState, {}, scale);
+          contentType = 'image/webp';
+          break;
+        case 'svg':
+        default:
+          buffer = await generateSvg(elements, appState, {});
+          contentType = 'image/svg+xml';
+          break;
+      }
+
+      res.setHeader('Content-Type', contentType);
+      res.send(buffer);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      console.error('Export error:', error);
+      res.status(500).json({
+        success: false,
+        error: message,
+      });
+    }
+  });
+
   return app;
 }
 
 /**
- * Setup WebSocket server for real-time updates
+ * Setup WebSocket server for real-time updates with session support
  */
 export function setupWebSocketServer(
   server: ReturnType<typeof createServer>,
@@ -262,12 +321,26 @@ export function setupWebSocketServer(
     );
   });
 
-  // Track connected clients
-  const clients = new Set<WebSocket>();
+  // Track connected clients by session
+  const sessionClients = new Map<string, Set<WebSocket>>();
+  const clientSessions = new Map<WebSocket, string>();
 
-  wss.on('connection', (ws: WebSocket) => {
-    console.log('New WebSocket client connected');
-    clients.add(ws);
+  wss.on('connection', (ws: WebSocket, req) => {
+    // Extract session ID from query parameters
+    const url = new URL(req.url || '', `http://${req.headers.host}`);
+    const sessionId = url.searchParams.get('session') || 'default';
+
+    console.log(`New WebSocket client connected to session: ${sessionId}`);
+
+    // Add client to session
+    if (!sessionClients.has(sessionId)) {
+      sessionClients.set(sessionId, new Set());
+    }
+    sessionClients.get(sessionId)!.add(ws);
+    clientSessions.set(ws, sessionId);
+
+    // Set the store to use this session
+    store.setCurrentSession(sessionId);
 
     // Send current state to newly connected client (FR-023)
     const elements = store.getAllElements();
@@ -287,7 +360,11 @@ export function setupWebSocketServer(
         const parsed = JSON.parse(message.toString()) as WSMessage;
 
         if (parsed.type === 'sync_request') {
-          // Client requesting full sync
+          // Client requesting full sync - set session context
+          const session = clientSessions.get(ws);
+          if (session) {
+            store.setCurrentSession(session);
+          }
           const elements = store.getAllElements();
           ws.send(
             JSON.stringify({
@@ -306,14 +383,32 @@ export function setupWebSocketServer(
 
     // Handle client disconnect
     ws.on('close', () => {
-      console.log('WebSocket client disconnected');
-      clients.delete(ws);
+      const session = clientSessions.get(ws);
+      console.log(`WebSocket client disconnected from session: ${session}`);
+
+      if (session) {
+        const clients = sessionClients.get(session);
+        if (clients) {
+          clients.delete(ws);
+          if (clients.size === 0) {
+            sessionClients.delete(session);
+          }
+        }
+        clientSessions.delete(ws);
+      }
     });
 
     // Handle errors
     ws.on('error', (error) => {
       console.error('WebSocket error:', error);
-      clients.delete(ws);
+      const session = clientSessions.get(ws);
+      if (session) {
+        const clients = sessionClients.get(session);
+        if (clients) {
+          clients.delete(ws);
+        }
+        clientSessions.delete(ws);
+      }
     });
   });
 
@@ -329,6 +424,8 @@ export function setupWebSocketServer(
   wss.on('close', () => {
     clearInterval(heartbeatInterval);
     broadcastManager.clearQueue();
+    sessionClients.clear();
+    clientSessions.clear();
   });
 
   return { wss, broadcastManager };
